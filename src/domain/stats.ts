@@ -13,7 +13,8 @@ export type Summary =
       previousAverage: number | null; change: number | null; axisMin: number; axisMax: number; unit?: string;
       overlay: TrendOverlay | null }
   | { kind: 'time'; coverage: Coverage; points: Point[]; average: string | null; overlay: TrendOverlay | null }
-  | { kind: 'yesno'; coverage: Coverage; percentYes: number | null; days: { date: JournalDate; value: boolean | null }[] }
+  | { kind: 'yesno'; coverage: Coverage; percentYes: number | null; days: { date: JournalDate; value: boolean | null }[];
+      overlay: TrendOverlay | null }
   | { kind: 'options'; coverage: Coverage; ranking: Counted[] }
   | { kind: 'choice'; coverage: Coverage; distribution: Counted[] }
   | { kind: 'text'; coverage: Coverage; frequent: { text: string; count: number }[]; recent: { date: JournalDate; text: string }[] };
@@ -133,10 +134,15 @@ export function summarize(
     case 'yesno': {
       const byDate = new Map(mine.map((x) => [x.date, x.value as boolean]));
       const yes = mine.filter((x) => x.value === true).length;
+      // 1 for yes, 0 for no, over every answer ever: the trend is a rolling yes-rate, the baseline the all-time rate.
+      const history = answers.filter((x) => x.questionId === q.id)
+        .sort((a, b) => (a.date < b.date ? -1 : 1))
+        .map((x) => ({ date: x.date, value: x.value === true ? 1 : 0 }));
       return {
         kind: 'yesno', coverage,
         percentYes: mine.length === 0 ? null : (yes / mine.length) * 100,
         days: dates.map((date) => ({ date, value: byDate.has(date) ? byDate.get(date)! : null })),
+        overlay: trendOverlay(history, dates),
       };
     }
     case 'checkboxes': {

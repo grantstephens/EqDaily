@@ -125,6 +125,23 @@ describe('trend overlay', () => {
     expect(s.points.every((p) => p.value === 1470)).toBe(true);
     for (const t of s.overlay!.trend) expect(Math.abs(t.value - 1470)).toBeLessThan(120);
   });
+  test('yes/no: a rolling yes-rate over a dotted all-time rate, from every answer ever and not just the window', () => {
+    // 30 days of mostly no (1 yes in 3), then a week of all yes
+    const vals = Array.from({ length: 40 }, (_, i) => (i >= 33 || i % 3 === 0));
+    const s = summarize(ex, vals.map((v, i) => a(ex, day(i), v)), lastWeek, []);
+    if (s.kind !== 'yesno') throw new Error();
+    const allTimeRate = vals.filter(Boolean).length / vals.length;
+    expect(s.percentYes).toBe(100); // the window itself is all yes
+    expect(s.overlay!.baseline).toBeCloseTo(allTimeRate, 10);
+    expect(s.overlay!.trend.map((p) => p.date)).toEqual(lastWeek);
+    for (const p of s.overlay!.trend) { expect(p.value).toBeGreaterThan(0); expect(p.value).toBeLessThan(1); }
+    expect(s.overlay!.current).toBeGreaterThan(s.overlay!.baseline); // climbing out of a low patch
+  });
+  test('yes/no with under fourteen answers has no overlay', () => {
+    const window = Array.from({ length: 14 }, (_, i) => day(i));
+    const s = summarize(ex, Array.from({ length: 13 }, (_, i) => a(ex, day(i), true)), window, []);
+    expect(s).toMatchObject({ kind: 'yesno', overlay: null });
+  });
 });
 
 describe('yesno', () => {

@@ -15,6 +15,8 @@ interface Props {
   yLabel?: (v: number) => string;
   /** Long-term baseline (dotted) and short-term trend (solid) drawn over the raw answers. */
   overlay?: TrendOverlay | null;
+  /** false hides the raw answers: for 0/1 data a rolling rate says more than a row of dots at the top and bottom. */
+  showAnswers?: boolean;
 }
 
 const defaultLabel = (v: number) => String(Number(v.toFixed(1)));
@@ -24,7 +26,7 @@ const defaultLabel = (v: number) => String(Number(v.toFixed(1)));
  * answers step back (faint dots and hairline) so the 2-week trend can lead, and a dotted line marks
  * the long-term average. The trend is an estimate, so it runs unbroken across skipped days.
  */
-export function LineChart({ points, dates, axisMin, axisMax, height = 120, yLabel = defaultLabel, overlay = null }: Props) {
+export function LineChart({ points, dates, axisMin, axisMax, height = 120, yLabel = defaultLabel, overlay = null, showAnswers = true }: Props) {
   const theme = useTheme();
   const [width, setWidth] = useState(0);
   const color = theme.colors.primary;
@@ -45,7 +47,7 @@ export function LineChart({ points, dates, axisMin, axisMax, height = 120, yLabe
                 <Line testID="chart-baseline" x1={CHART_PAD} x2={width - CHART_PAD} y1={baselineY} y2={baselineY}
                   stroke={theme.colors.onSurfaceVariant} strokeWidth={1.5} strokeDasharray="2 5" strokeLinecap="round" />
               )}
-              {segments(points, dates).map((run, i) =>
+              {showAnswers && segments(points, dates).map((run, i) =>
                 run.length > 1 ? (
                   <Path key={i} d={linePath(scaled(run))} stroke={color} strokeWidth={overlay ? 1 : 2} strokeOpacity={overlay ? 0.35 : 1} fill="none" />
                 ) : null)}
@@ -54,10 +56,14 @@ export function LineChart({ points, dates, axisMin, axisMax, height = 120, yLabe
                   strokeLinecap="round" strokeLinejoin="round" fill="none" />
               )}
               {/* the newest point is picked out in the accent, like the dot on the logo's graph tail */}
-              {scaled(points).map((p, i, all) => (
-                <Circle key={i} cx={p.x} cy={p.y} r={i === all.length - 1 ? 5 : overlay ? 2.5 : 3.5}
-                  fill={i === all.length - 1 ? theme.colors.tertiary : color} fillOpacity={overlay && i !== all.length - 1 ? 0.4 : 1} />
-              ))}
+              {showAnswers
+                ? scaled(points).map((p, i, all) => (
+                  <Circle key={i} cx={p.x} cy={p.y} r={i === all.length - 1 ? 5 : overlay ? 2.5 : 3.5}
+                    fill={i === all.length - 1 ? theme.colors.tertiary : color} fillOpacity={overlay && i !== all.length - 1 ? 0.4 : 1} />
+                ))
+                : overlay && scaled(overlay.trend).slice(-1).map((p) => (
+                  <Circle key="now" cx={p.x} cy={p.y} r={5} fill={theme.colors.tertiary} />
+                ))}
             </Svg>
           )}
         </View>

@@ -74,11 +74,8 @@ export function withAlpha(hex: string, alpha: number): string {
 }
 
 /** cellLabel is the screen-reader text for one day's cell. */
-export function cellLabel(date: string, value: boolean | number | undefined): string {
-  const what =
-    value === undefined ? 'skipped'
-      : typeof value === 'boolean' ? (value ? 'yes' : 'no')
-        : String(Number(value.toFixed(1)));
+export function cellLabel(date: string, value: number | undefined): string {
+  const what = value === undefined ? 'skipped' : String(Number(value.toFixed(1)));
   return `${displayDate(date)}: ${what}`;
 }
 
@@ -88,15 +85,11 @@ export function heatmapDates(dates: string[]): string[] {
 }
 
 /** heatmapSummary is the one label a screen reader gets for the whole calendar. */
-export function heatmapSummary(dates: string[], values: Map<string, boolean | number>, mode: 'yesno' | 'scale'): string {
+export function heatmapSummary(dates: string[], values: Map<string, number>): string {
   const answered = dates.filter((d) => values.has(d));
   const skipped = dates.length - answered.length;
   const head = `Calendar of ${dates.length} days`;
-  if (mode === 'yesno') {
-    const yes = answered.filter((d) => values.get(d) === true).length;
-    return `${head}: ${yes} yes, ${answered.length - yes} no, ${skipped} skipped`;
-  }
   if (answered.length === 0) return `${head}: 0 answered, ${skipped} skipped`;
-  const avg = answered.reduce((a, d) => a + (values.get(d) as number), 0) / answered.length;
+  const avg = answered.reduce((a, d) => a + values.get(d)!, 0) / answered.length;
   return `${head}: ${answered.length} answered, average ${Number(avg.toFixed(1))}, ${skipped} skipped`;
 }

@@ -250,12 +250,13 @@ test('after more than two weeks away the strip does not say "0 of 7 (last week 0
   expect(screen.getByTestId('week-logged')).not.toHaveTextContent(/0 of 7/);
 });
 
-test('yes/no and slider cards get a heatmap on a 30-day range, with the existing charts kept', async () => {
+test('slider cards get a heatmap and yes/no cards a trend line on a 30-day range, with the existing charts kept', async () => {
   const h = await seededPatterns(); // 28 days of Mood + Exercise, now = 2026-10-05
   await render(h.wrap(<InsightsScreen />));
   await screen.findAllByTestId('heatmap');
-  expect(screen.getAllByTestId('heatmap')).toHaveLength(2); // Mood (slider) and Exercise (yes/no)
-  expect(screen.getAllByTestId('heat-2026-10-05')[0]!.props.accessibilityLabel).toMatch(/Mon 5 Oct 2026: /); // one per heatmap
+  expect(screen.getAllByTestId('heatmap')).toHaveLength(1); // Mood (slider) only: Exercise (yes/no) has a trend line instead
+  expect(screen.getByTestId('heat-2026-10-05').props.accessibilityLabel).toMatch(/Mon 5 Oct 2026: /);
+  expect(screen.getAllByText(/2-week trend \d+%/)).toHaveLength(1); // Exercise's rolling yes-rate
   expect(screen.getAllByText(/days answered/)).toHaveLength(2); // cards unchanged
 });
 
@@ -315,11 +316,11 @@ test('a new user is not told they missed days from before they started', async (
 
 test('the heatmap starts on your first day, so days before it are not reported as skipped', async () => {
   const h = await makeHarness(); // now = 2026-10-05, 30 day range
-  const ex = await h.store.addQuestion(q('Exercise', 'yesno', {}));
-  for (let i = 0; i < 12; i++) await h.store.setAnswer(addDays('2026-10-05', -i), ex.id, true);
+  const mood = await h.store.addQuestion(q('Mood', 'scale', { min: 0, max: 10 }));
+  for (let i = 0; i < 12; i++) await h.store.setAnswer(addDays('2026-10-05', -i), mood.id, 7);
   await render(h.wrap(<InsightsScreen />));
   const map = await screen.findByTestId('heatmap');
-  expect(map.props.accessibilityLabel).toBe('Calendar of 12 days: 12 yes, 0 no, 0 skipped');
+  expect(map.props.accessibilityLabel).toBe('Calendar of 12 days: 12 answered, average 7, 0 skipped');
   expect(screen.queryByTestId('heat-2026-09-10')).toBeNull();
 });
 

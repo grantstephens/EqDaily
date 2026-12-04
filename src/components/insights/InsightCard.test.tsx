@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import React from 'react';
 
+import { addDays } from '../../domain/date';
 import type { Question } from '../../domain/question';
 import type { Summary } from '../../domain/stats';
 import { InsightCard } from './InsightCard';
@@ -41,4 +42,31 @@ test('no overlay, no extra layers', async () => {
   await fireEvent(screen.getByTestId('chart-canvas'), 'layout', { nativeEvent: { layout: { width: 300, height: 120 } } });
   expect(screen.queryByTestId('chart-baseline')).toBeNull();
   expect(screen.queryByTestId('chart-trend')).toBeNull();
+});
+
+describe('yes/no questions', () => {
+  const days = Array.from({ length: 35 }, (_, i) => addDays('2026-09-01', i)); // long enough that the old calendar would have shown
+  const exercise: Question = { ...mood, id: 2, label: 'Exercise', type: 'yesno', config: {} as never };
+  const yesno = (overlay: Extract<Summary, { kind: 'yesno' }>['overlay']): Summary => ({
+    kind: 'yesno', coverage: { answered: 35, total: 35 }, percentYes: 60,
+    days: days.map((date, i) => ({ date, value: i % 5 !== 0 })), overlay,
+  });
+
+  test('shows a rolling yes-rate against the all-time rate, as percentages, and no calendar', async () => {
+    const overlay = { baseline: 0.6, current: 0.75, trend: days.map((date) => ({ date, value: 0.7 })) };
+    await render(<InsightCard question={exercise} summary={yesno(overlay)} dates={days} />);
+    expect(screen.getByTestId('chart-legend')).toHaveTextContent(/2-week trend 75%/);
+    expect(screen.getByTestId('chart-legend')).toHaveTextContent(/long-term average 60%/);
+    expect(screen.queryByTestId('heatmap')).toBeNull();
+    await fireEvent(screen.getByTestId('chart-canvas'), 'layout', { nativeEvent: { layout: { width: 300, height: 120 } } });
+    expect(screen.getByTestId('chart-trend')).toBeTruthy();
+    expect(screen.getByTestId('chart-baseline')).toBeTruthy();
+  });
+  test('with too few answers for a trend there is just the day strip: no chart, no calendar', async () => {
+    await render(<InsightCard question={exercise} summary={yesno(null)} dates={days} />);
+    expect(screen.queryByTestId('chart-legend')).toBeNull();
+    expect(screen.queryByTestId('chart-canvas')).toBeNull();
+    expect(screen.queryByTestId('heatmap')).toBeNull();
+    expect(screen.getByText('60% yes')).toBeTruthy();
+  });
 });

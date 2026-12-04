@@ -30,7 +30,7 @@ function Body({ summary, dates, yesStreak, isScale, since }: { summary: Summary;
           </View>
           <LineChart points={points} dates={dates} axisMin={axisMin} axisMax={axisMax} overlay={overlay} />
           {isScale && dates.length >= HEATMAP_MIN_DAYS && (
-            <Heatmap dates={calendar} mode="scale" min={axisMin} max={axisMax} values={new Map(points.map((p) => [p.date, p.value]))} />
+            <Heatmap dates={calendar} min={axisMin} max={axisMax} values={new Map(points.map((p) => [p.date, p.value]))} />
           )}
         </View>
       );
@@ -53,8 +53,12 @@ function Body({ summary, dates, yesStreak, isScale, since }: { summary: Summary;
           <Text variant="headlineMedium">{`${Math.round(summary.percentYes!)}% yes`}</Text>
           {yesStreak !== undefined && yesStreak >= 2 && <Text testID="yes-streak">{`${yesStreak} days in a row`}</Text>}
           <DotStrip days={summary.days} />
-          {dates.length >= HEATMAP_MIN_DAYS && (
-            <Heatmap dates={calendar} mode="yesno" values={new Map(summary.days.filter((d) => d.value !== null).map((d) => [d.date, d.value as boolean]))} />
+          {summary.overlay && (
+            <LineChart
+              points={summary.days.filter((d) => d.value !== null).map((d) => ({ date: d.date, value: d.value ? 1 : 0 }))}
+              dates={dates} axisMin={0} axisMax={1} yLabel={(v) => `${Math.round(v * 100)}%`}
+              overlay={summary.overlay} showAnswers={false}
+            />
           )}
         </View>
       );

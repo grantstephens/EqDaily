@@ -97,9 +97,7 @@ describe('levelAlpha / withAlpha', () => {
 });
 
 describe('cellLabel', () => {
-  test('yes, no, skipped and a number', () => {
-    expect(cellLabel('2026-10-07', true)).toBe('Wed 7 Oct 2026: yes');
-    expect(cellLabel('2026-10-07', false)).toBe('Wed 7 Oct 2026: no');
+  test('skipped and a number', () => {
     expect(cellLabel('2026-10-07', undefined)).toBe('Wed 7 Oct 2026: skipped');
     expect(cellLabel('2026-10-07', 7.5)).toBe('Wed 7 Oct 2026: 7.5');
     expect(cellLabel('2026-10-07', 7)).toBe('Wed 7 Oct 2026: 7');
@@ -122,17 +120,13 @@ describe('heatmapDates', () => {
 
 describe('heatmapSummary', () => {
   const d = range('2026-10-01', 10);
-  test('yes/no: counts yes, no and skipped', () => {
-    const v = new Map<string, boolean | number>([[d[0]!, true], [d[1]!, true], [d[2]!, false]]);
-    expect(heatmapSummary(d, v, 'yesno')).toBe('Calendar of 10 days: 2 yes, 1 no, 7 skipped');
-  });
-  test('slider: answered days, average and skipped', () => {
-    const v = new Map<string, boolean | number>([[d[0]!, 4], [d[1]!, 7]]);
-    expect(heatmapSummary(d, v, 'scale')).toBe('Calendar of 10 days: 2 answered, average 5.5, 8 skipped');
+  test('answered days, average and skipped', () => {
+    const v = new Map<string, number>([[d[0]!, 4], [d[1]!, 7]]);
+    expect(heatmapSummary(d, v)).toBe('Calendar of 10 days: 2 answered, average 5.5, 8 skipped');
   });
   test('answers outside the dates are ignored, and nothing answered says so without NaN', () => {
-    expect(heatmapSummary(d, new Map([['2025-01-01', true]]), 'yesno')).toBe('Calendar of 10 days: 0 yes, 0 no, 10 skipped');
-    expect(heatmapSummary(d, new Map(), 'scale')).toBe('Calendar of 10 days: 0 answered, 10 skipped');
+    expect(heatmapSummary(d, new Map([['2025-01-01', 4]]))).toBe('Calendar of 10 days: 0 answered, 10 skipped');
+    expect(heatmapSummary(d, new Map())).toBe('Calendar of 10 days: 0 answered, 10 skipped');
   });
 });
 
