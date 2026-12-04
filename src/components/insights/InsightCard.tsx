@@ -18,7 +18,7 @@ function Body({ summary, dates, yesStreak, isScale, since }: { summary: Summary;
   const calendar = since ? dates.filter((d) => d >= since) : dates;
   switch (summary.kind) {
     case 'numeric': {
-      const { average, change, unit, points, axisMin, axisMax } = summary;
+      const { average, change, unit, points, axisMin, axisMax, overlay } = summary;
       return (
         <View style={{ gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
@@ -28,7 +28,7 @@ function Body({ summary, dates, yesStreak, isScale, since }: { summary: Summary;
               <Text>{Number(Math.abs(change).toFixed(1)) === 0 ? 'no change' : `${change > 0 ? '▲' : '▼'} ${Math.abs(change).toFixed(1)}`}</Text>
             )}
           </View>
-          <LineChart points={points} dates={dates} axisMin={axisMin} axisMax={axisMax} />
+          <LineChart points={points} dates={dates} axisMin={axisMin} axisMax={axisMax} overlay={overlay} />
           {isScale && dates.length >= HEATMAP_MIN_DAYS && (
             <Heatmap dates={calendar} mode="scale" min={axisMin} max={axisMax} values={new Map(points.map((p) => [p.date, p.value]))} />
           )}
@@ -36,13 +36,14 @@ function Body({ summary, dates, yesStreak, isScale, since }: { summary: Summary;
       );
     }
     case 'time': {
-      const mins = summary.points.map((p) => p.value);
+      // The axis holds the whole overlay as well as the answers, or a baseline could sit off the chart.
+      const mins = [...summary.points.map((p) => p.value), ...(summary.overlay ? [summary.overlay.baseline, ...summary.overlay.trend.map((p) => p.value)] : [])];
       const lo = Math.min(...mins) - 30;
       const hi = Math.max(...mins) + 30;
       return (
         <View style={{ gap: 8 }}>
           <Text variant="headlineMedium">{`Average ${summary.average}`}</Text>
-          <LineChart points={summary.points} dates={dates} axisMin={lo} axisMax={hi} yLabel={minutesToTime} />
+          <LineChart points={summary.points} dates={dates} axisMin={lo} axisMax={hi} yLabel={minutesToTime} overlay={summary.overlay} />
         </View>
       );
     }

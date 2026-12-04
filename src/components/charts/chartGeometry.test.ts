@@ -1,4 +1,4 @@
-import { linePath, scalePoints, segments, shortDate } from './chartGeometry';
+import { linePath, scalePoints, scaleY, segments, shortDate } from './chartGeometry';
 
 const dates = ['2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04'];
 const pt = (date: string, value: number) => ({ date, value });
@@ -59,3 +59,21 @@ describe('segments', () => {
 });
 
 test('shortDate', () => { expect(shortDate('2026-10-05')).toBe('5 Oct'); });
+
+describe('scaleY', () => {
+  test('min is the bottom row, max the top, both inside the padding', () => {
+    expect(scaleY(0, 100, 0, 10, 8)).toBe(92);
+    expect(scaleY(10, 100, 0, 10, 8)).toBe(8);
+  });
+  test('values off the axis are clamped onto it, not drawn outside the chart', () => {
+    expect(scaleY(50, 100, 0, 10, 8)).toBe(8);
+    expect(scaleY(-5, 100, 0, 10, 8)).toBe(92);
+  });
+  test('a flat axis centres the value', () => {
+    expect(scaleY(5, 100, 5, 5, 8)).toBe(50);
+  });
+  test('agrees with scalePoints, so a baseline lines up with a point of the same value', () => {
+    const [p] = scalePoints([pt(dates[0]!, 3.7)], dates, 100, 120, 0, 10);
+    expect(p!.y).toBe(scaleY(3.7, 120, 0, 10));
+  });
+});

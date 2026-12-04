@@ -1,3 +1,4 @@
+import { addDays } from './date';
 import type { Answer, Question } from './question';
 import { frequentPhrases, previousDates, rangeDates, summarize } from './stats';
 
@@ -85,6 +86,44 @@ describe('numeric', () => {
     const s = summarize(meals, [a(meals, D[0]!, 0)], D, []);
     if (s.kind !== 'numeric') throw new Error();
     expect(s.axisMax).toBeGreaterThan(s.axisMin);
+  });
+});
+
+describe('trend overlay', () => {
+  const day = (i: number) => addDays('2026-09-01', i);
+  const answersOf = (q: Question, values: (number | string)[]) => values.map((v, i) => a(q, day(i), v));
+  const lastWeek = Array.from({ length: 7 }, (_, i) => day(33 + i));
+
+  test('the baseline is the all-time mean even when the window is a week, and the trend stays inside the window', () => {
+    const vals = Array.from({ length: 40 }, (_, i) => (i < 30 ? 3 : 8));
+    const s = summarize(mood, answersOf(mood, vals), lastWeek, []);
+    if (s.kind !== 'numeric') throw new Error();
+    expect(s.average).toBe(8);
+    expect(s.overlay!.baseline).toBeCloseTo((30 * 3 + 10 * 8) / 40, 10);
+    expect(s.overlay!.trend.map((p) => p.date)).toEqual(lastWeek);
+  });
+  test('thirteen answers is too few for a long-term line; fourteen is enough', () => {
+    const window = Array.from({ length: 14 }, (_, i) => day(i));
+    expect(summarize(mood, answersOf(mood, Array(13).fill(5)), window, [])).toMatchObject({ overlay: null });
+    expect(summarize(mood, answersOf(mood, Array(14).fill(5)), window, [])).not.toMatchObject({ overlay: null });
+  });
+  test('an unbounded number axis is stretched to hold the baseline, or it would be clamped off the chart', () => {
+    const meals: Question = { ...base, id: 9, label: 'M', type: 'number', config: { decimals: 0 } };
+    const vals = Array.from({ length: 40 }, (_, i) => (i < 33 ? 100 : 10));
+    const s = summarize(meals, answersOf(meals, vals), lastWeek, []);
+    if (s.kind !== 'numeric') throw new Error();
+    expect(Math.max(...s.points.map((p) => p.value))).toBe(10);
+    expect(s.axisMax).toBeGreaterThanOrEqual(s.overlay!.baseline);
+    expect(s.axisMax).toBeGreaterThanOrEqual(Math.max(...s.overlay!.trend.map((p) => p.value)));
+  });
+  test('bedtimes either side of midnight share one scale for the points and the trend', () => {
+    // Mostly 23:30, but the last week is all 00:30. Unwrapped on the last week alone, 00:30 would stay at 30
+    // while the trend (built from the whole history) sits near 1410: the line would fly off the chart.
+    const vals = Array.from({ length: 40 }, (_, i) => (i < 33 ? (i % 2 === 0 ? '23:30' : '23:45') : '00:30'));
+    const s = summarize(bed, answersOf(bed, vals), lastWeek, []);
+    if (s.kind !== 'time') throw new Error();
+    expect(s.points.every((p) => p.value === 1470)).toBe(true);
+    for (const t of s.overlay!.trend) expect(Math.abs(t.value - 1470)).toBeLessThan(120);
   });
 });
 

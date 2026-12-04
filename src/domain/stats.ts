@@ -1,6 +1,7 @@
 import { addDays, type JournalDate } from './date';
 import type { Answer, Question } from './question';
 import { averageTime, timeToMinutes, unwrapTimes } from './time';
+import { trendOverlay, type TrendOverlay } from './trend';
 
 export type RangeChoice = 7 | 30 | 90 | 'all';
 export interface Coverage { answered: number; total: number }
@@ -9,8 +10,9 @@ export interface Counted { option: string; count: number; percent: number }
 
 export type Summary =
   | { kind: 'numeric'; coverage: Coverage; points: Point[]; average: number | null;
-      previousAverage: number | null; change: number | null; axisMin: number; axisMax: number; unit?: string }
-  | { kind: 'time'; coverage: Coverage; points: Point[]; average: string | null }
+      previousAverage: number | null; change: number | null; axisMin: number; axisMax: number; unit?: string;
+      overlay: TrendOverlay | null }
+  | { kind: 'time'; coverage: Coverage; points: Point[]; average: string | null; overlay: TrendOverlay | null }
   | { kind: 'yesno'; coverage: Coverage; percentYes: number | null; days: { date: JournalDate; value: boolean | null }[] }
   | { kind: 'options'; coverage: Coverage; ranking: Counted[] }
   | { kind: 'choice'; coverage: Coverage; distribution: Counted[] }
@@ -91,13 +93,19 @@ export function summarize(
       const points = mine.map((x) => ({ date: x.date, value: x.value as number }));
       const average = mean(points.map((p) => p.value));
       const prevAvg = mean(previous.filter((x) => x.questionId === q.id && prevSet.has(x.date)).map((x) => x.value as number));
+      // Every answer ever (callers pass the full history), so the baseline does not move with the window.
+      const history = answers.filter((x) => x.questionId === q.id)
+        .sort((a, b) => (a.date < b.date ? -1 : 1))
+        .map((x) => ({ date: x.date, value: x.value as number }));
+      const overlay = trendOverlay(history, dates);
       let axisMin: number;
       let axisMax: number;
       if (q.type === 'scale') {
         axisMin = q.config.min;
         axisMax = q.config.max;
       } else {
-        const vals = points.map((p) => p.value);
+        // The overlay is part of the picture, so the axis has to hold it: a baseline off the chart is a lie.
+        const vals = [...points.map((p) => p.value), ...(overlay ? [overlay.baseline, ...overlay.trend.map((p) => p.value)] : [])];
         axisMin = q.config.min ?? Math.min(0, ...vals);
         axisMax = q.config.max ?? Math.max(...vals, axisMin);
         if (axisMax <= axisMin) axisMax = axisMin + 1;
@@ -105,16 +113,21 @@ export function summarize(
       return {
         kind: 'numeric', coverage, points, average, previousAverage: prevAvg,
         change: average !== null && prevAvg !== null ? average - prevAvg : null,
-        axisMin, axisMax, unit: q.type === 'number' ? q.config.unit : undefined,
+        axisMin, axisMax, unit: q.type === 'number' ? q.config.unit : undefined, overlay,
       };
     }
     case 'time': {
       const raw = mine.map((x) => timeToMinutes(x.value as string));
-      const mins = unwrapTimes(raw);
+      // Unwrapped over all history, so the points and the trend share one scale whatever the window.
+      const every = answers.filter((x) => x.questionId === q.id).sort((a, b) => (a.date < b.date ? -1 : 1));
+      const unwrapped = unwrapTimes(every.map((x) => timeToMinutes(x.value as string)));
+      const history = every.map((x, i) => ({ date: x.date, value: unwrapped[i]! }));
+      const byDate = new Map(history.map((p) => [p.date, p.value]));
       return {
         kind: 'time', coverage,
-        points: mine.map((x, i) => ({ date: x.date, value: mins[i]! })),
+        points: mine.map((x) => ({ date: x.date, value: byDate.get(x.date)! })),
         average: averageTime(raw),
+        overlay: trendOverlay(history, dates),
       };
     }
     case 'yesno': {

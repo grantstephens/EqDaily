@@ -10,6 +10,18 @@ export function shortDate(d: string): string {
   return `${dayOf(d)} ${MONTHS[monthOf(d) - 1]}`;
 }
 
+export const CHART_PAD = 8;
+
+/**
+ * scaleY maps a value to a pixel row: bottom to top, clamped onto the axis. A flat axis centres the
+ * value. Shared by every point and by the baseline so they can never disagree.
+ */
+export function scaleY(value: number, height: number, axisMin: number, axisMax: number, pad = CHART_PAD): number {
+  const innerH = Math.max(0, height - 2 * pad);
+  const ratio = axisMax === axisMin ? 0.5 : Math.min(1, Math.max(0, (value - axisMin) / (axisMax - axisMin)));
+  return pad + (1 - ratio) * innerH;
+}
+
 /**
  * scalePoints maps dated values to pixel coordinates: days spread evenly
  * left to right, values bottom to top, clamped onto the axis. Points whose
@@ -18,19 +30,17 @@ export function shortDate(d: string): string {
  */
 export function scalePoints(
   points: DatedPoint[], dates: string[], width: number, height: number,
-  axisMin: number, axisMax: number, pad = 8,
+  axisMin: number, axisMax: number, pad = CHART_PAD,
 ): XY[] {
   const index = new Map(dates.map((d, i) => [d, i]));
   const n = dates.length;
   const innerW = Math.max(0, width - 2 * pad);
-  const innerH = Math.max(0, height - 2 * pad);
   const out: XY[] = [];
   for (const p of points) {
     const i = index.get(p.date);
     if (i === undefined) continue;
     const x = n <= 1 ? width / 2 : pad + (i / (n - 1)) * innerW;
-    const ratio = axisMax === axisMin ? 0.5 : Math.min(1, Math.max(0, (p.value - axisMin) / (axisMax - axisMin)));
-    out.push({ x, y: pad + (1 - ratio) * innerH });
+    out.push({ x, y: scaleY(p.value, height, axisMin, axisMax, pad) });
   }
   return out;
 }
