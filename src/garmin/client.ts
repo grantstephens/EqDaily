@@ -80,7 +80,9 @@ export function createGarminClient(deps: GarminClientDeps): GarminClient {
 
   async function mint(key: string): Promise<string> {
     const r = await send('POST', GARMIN_BASE_URL + TOKEN_PATH, { Authorization: `ApiKey ${key}`, Accept: '*/*' });
-    if (r.status === 401 || r.status === 403) throw new GarminError('auth', r.status);
+    // A malformed key gets 401; a key that was deleted or rotated gets 404 NotFoundException ("Personal API Key
+    // with ID ... does not exist"). Both mean the same thing to the user: paste a current key.
+    if (r.status === 401 || r.status === 403 || r.status === 404) throw new GarminError('auth', r.status);
     const bad = statusError(r.status);
     if (bad !== null) throw bad;
     const token = r.text.trim();

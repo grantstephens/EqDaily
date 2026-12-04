@@ -29,6 +29,18 @@ describe('token call', () => {
     const { client } = make(() => ({ status, body: '{"errorId":"x"}' }));
     expect((await failure(client.verifyKey(KEY)))?.kind).toBe('auth');
   });
+  test('a deleted or rotated key is HTTP 404 NotFoundException, and is an auth failure, not "bad response"', async () => {
+    const body = '{"message":"Personal API Key with ID 7f3edf92 does not exist.","error":"NotFoundException"}';
+    const verify = await failure(make(() => ({ status: 404, body })).client.verifyKey(KEY));
+    expect(verify).toMatchObject({ kind: 'auth', status: 404 });
+    // The same on a data call's token mint: the stored key is dead, so sync asks for a new one.
+    const data = await failure(make((c) => (isToken(c) ? { status: 404, body } : ok([]))).client.getJson('/x'));
+    expect(data?.kind).toBe('auth');
+  });
+  test('a 404 on a DATA call is still a bad response (an unknown path), not a key problem', async () => {
+    const { client } = make((c) => (isToken(c) ? tokenOk() : { status: 404, body: '{}' }));
+    expect((await failure(client.getJson('/x')))?.kind).toBe('bad_response');
+  });
   test('network failure, 5xx and an unexpected 4xx are classified', async () => {
     expect((await failure(make(() => new TypeError('Network request failed')).client.verifyKey(KEY)))?.kind).toBe('network');
     expect((await failure(make(() => ({ status: 503 })).client.verifyKey(KEY)))?.kind).toBe('server');
