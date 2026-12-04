@@ -23,6 +23,8 @@
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT",
         "android.permission.VIBRATE",
         "android.permission.WRITE_EXTERNAL_STORAGE"
       ],
@@ -37,6 +39,7 @@
       "expo-sqlite",
       "expo-sharing",
       "expo-asset",
+      "expo-secure-store",
       "@react-native-community/datetimepicker",
       "./plugins/reproducible-builds.js"
     ]

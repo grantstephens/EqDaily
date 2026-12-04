@@ -77,11 +77,12 @@ nothing changed.
 
 ## Privacy
 
-Your questions and answers never leave the device. There is one optional exception: Settings →
-Privacy → "Share anonymous usage", **off by default**. When on, EqDaily sends the name of the
-screen you opened (Today, Insights or Settings) and whether you're on web or Android to a
-self-hosted [Umami](https://umami.is) counter. No identifiers, no answers, no dates. This is why
-the Android build declares the `INTERNET` permission, and the only thing it is used for.
+Your questions and answers never leave the device. There are two optional exceptions, both **off by default**:
+
+- **Anonymous usage** (Settings → Privacy → "Share anonymous usage"): EqDaily sends the name of the screen you opened (Today, Insights or Settings) and whether you're on web or Android to a self-hosted [Umami](https://umami.is) counter. No identifiers, no answers, no dates.
+- **Garmin sync** (Android only; Settings → Garmin): if you paste your own Garmin Personal API key, EqDaily asks Garmin (`personal.connectapi.garmin.com`) for the wellness numbers you switch on — sleep, resting heart rate, HRV, steps, stress, Body Battery, SpO2, weight and hydration — and shows them on Today and in Insights. It sends only your key and the dates it wants, never your questions or answers. The key is kept in Android's encrypted secure storage, Garmin data stays on the device and is not part of the CSV backup, and you can disconnect at any time (keeping or deleting the stored Garmin data).
+
+This is why the Android build declares the `INTERNET` permission, and the only thing it is used for.
 
 ## Development
 

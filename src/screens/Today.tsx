@@ -12,6 +12,11 @@ import { notify } from '../platform/confirm';
 import { getOnboarded } from '../platform/onboarding';
 import { useToday } from '../useToday';
 import { useTracker } from '../TrackerContext';
+import { GarminCard } from '../components/GarminCard';
+import { useGarmin } from '../GarminContext';
+import { todayLines } from '../domain/garminFormat';
+import type { GarminRow } from '../domain/garminMetrics';
+import { isDayComplete } from '../domain/garminTrigger';
 import { SetupGuide } from './SetupGuide';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -36,11 +41,21 @@ export function TodayScreen() {
   const [onboarded, setOnboardedState] = useState(true);
   const [answers, setAnswers] = useState<Map<number, AnswerValue>>(new Map());
   const [usage, setUsage] = useState<Record<number, OptionUsage[]>>({});
+  const garmin = useGarmin();
+  const controller = garmin?.controller ?? null;
+  const snap = garmin?.snapshot ?? null;
+  const [garminRows, setGarminRows] = useState<GarminRow[]>([]);
+  // The shown day's answers, readable synchronously: save() needs "complete before / after" without waiting for state.
+  const answersRef = useRef<Map<number, AnswerValue>>(new Map());
 
   const loadAnswers = useCallback(async (d: JournalDate) => {
     try {
       const rows = await store.getAnswers(d);
-      if (dateRef.current === d) setAnswers(new Map(rows.map((a) => [a.questionId, a.value])));
+      if (dateRef.current === d) {
+        const next = new Map(rows.map((a) => [a.questionId, a.value] as const));
+        answersRef.current = next;
+        setAnswers(next);
+      }
     } catch (e) {
       await notify('Could not load answers', message(e));
     }
@@ -73,6 +88,17 @@ export function TodayScreen() {
 
   useEffect(() => { void loadAnswers(date); }, [date, revision, loadAnswers]);
 
+  // Garmin lines come from the local database only: browsing a past day never causes network traffic.
+  useEffect(() => {
+    if (!controller) return;
+    let cancelled = false;
+    store.garminBetween(date, date).then(
+      (r) => { if (!cancelled) setGarminRows(r); },
+      (e: unknown) => { void notify('Could not load Garmin data', message(e)); },
+    );
+    return () => { cancelled = true; };
+  }, [store, controller, date, revision, snap?.dataVersion]);
+
   // Left open overnight: if the user was looking at "today", follow it. A day
   // they deliberately stepped back to is left alone.
   useEffect(() => {
@@ -85,17 +111,25 @@ export function TodayScreen() {
   // text draft flushes during unmount, after dateRef has already moved on; reading
   // the ref here would write it into the day being navigated to.
   const save = async (d: JournalDate, q: Question, value: AnswerValue | null) => {
-    if (dateRef.current === d) {
-      setAnswers((prev) => {
-        const next = new Map(prev);
-        if (value === null) next.delete(q.id);
-        else next.set(q.id, value);
-        return next;
-      });
+    // Garmin cares only about the day on screen: a save for a day no longer shown (a text draft flushed
+    // while navigating) never reaches the controller.
+    const shown = dateRef.current === d;
+    let wasComplete = false;
+    let nowComplete = false;
+    if (shown) {
+      const ids = questions.map((x) => x.id);
+      wasComplete = isDayComplete(ids, new Set(answersRef.current.keys()));
+      const next = new Map(answersRef.current);
+      if (value === null) next.delete(q.id);
+      else next.set(q.id, value);
+      answersRef.current = next;
+      setAnswers(next);
+      nowComplete = isDayComplete(ids, new Set(next.keys()));
     }
     try {
       await store.setAnswer(d, q.id, value);
       answersChanged();
+      if (shown && controller) controller.dayProgress({ date: d, todayDate, wasComplete, nowComplete });
       if (usesOptions(q)) {
         const options = await store.options(q.id);
         setUsage((u) => ({ ...u, [q.id]: options }));
@@ -111,6 +145,13 @@ export function TodayScreen() {
 
   const answered = questions.filter((q) => answers.has(q.id)).length;
   const isToday = date >= todayDate;
+
+  const garminLines = snap ? todayLines(garminRows.filter((r) => r.date === date), snap.settings.metrics) : [];
+  const garminNote = !snap ? null
+    : isToday && snap.settings.needsKey ? 'Garmin key needs replacing — Settings'
+    : isToday && snap.syncing ? 'Syncing…'
+    : isToday && snap.lastFailure ? "Couldn't sync with Garmin — try Sync now in Settings"
+    : garminLines.length === 0 && snap.connected ? 'No Garmin data for this day yet.' : null;
 
   return (
     <KeyboardAwareScroll contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
@@ -139,6 +180,7 @@ export function TodayScreen() {
           </Card.Content>
         </Card>
       ))}
+      {controller && snap && (garminLines.length > 0 || snap.connected) && <GarminCard lines={garminLines} note={garminNote} />}
     </KeyboardAwareScroll>
   );
 }

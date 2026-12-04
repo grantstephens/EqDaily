@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
 
 import { addDays } from '../domain/date';
 import type { NewQuestion } from '../domain/question';
+import { makeGarminHarness } from '../testing/garminHarness';
 import { makeHarness } from '../testing/harness';
 import { InsightsScreen } from './Insights';
 
@@ -320,4 +321,67 @@ test('the heatmap starts on your first day, so days before it are not reported a
   const map = await screen.findByTestId('heatmap');
   expect(map.props.accessibilityLabel).toBe('Calendar of 12 days: 12 yes, 0 no, 0 skipped');
   expect(screen.queryByTestId('heat-2026-09-10')).toBeNull();
+});
+
+describe('Garmin', () => {
+  type GH = Awaited<ReturnType<typeof makeGarminHarness>>;
+  const FROM = '2026-09-06'; // 30 days ending on the pinned 2026-10-05
+
+  async function moodDays(h: GH, n: number, from: string, value: (i: number) => number) {
+    const mood = await h.store.addQuestion(q('Mood', 'scale', { min: 0, max: 10 }));
+    for (let i = 0; i < n; i++) await h.store.setAnswer(addDays(from, i), mood.id, value(i));
+  }
+  const rows = (metric: 'resting_hr' | 'sleep_min', n: number, from: string, value: (i: number) => number, complete = true) =>
+    Array.from({ length: n }, (_, i) => ({ date: addDays(from, i), metric, value: value(i), complete }));
+
+  test('without a provider there is no Garmin heading', async () => {
+    const h = await seeded();
+    await render(h.wrap(<InsightsScreen />));
+    await screen.findByText('Mood');
+    expect(screen.queryByTestId('garmin-insights-title')).toBeNull();
+  });
+
+  test('a card appears for an enabled metric and counts only complete days', async () => {
+    const h = await makeGarminHarness();
+    await moodDays(h, 10, '2026-09-26', (i) => i);
+    await h.store.applyGarminFetch({ group: 'summary', through: '2026-10-05', rows: [
+      ...rows('resting_hr', 9, '2026-09-26', (i) => 50 + i),
+      { date: '2026-10-05', metric: 'resting_hr', value: 70, complete: false },
+    ] });
+    await render(h.wrap(<InsightsScreen />));
+    await screen.findByTestId('garmin-insights-title');
+    await screen.findByTestId('garmin-insight-resting_hr');
+    expect(screen.getByText('9 of 30 days')).toBeTruthy();
+    expect(screen.getByText('54')).toBeTruthy(); // mean of 50..58: the partial 70 is not in it
+  });
+
+  test('switching a metric off hides its card, and the heading with it', async () => {
+    const h = await makeGarminHarness();
+    await moodDays(h, 10, '2026-09-26', (i) => i);
+    await h.store.applyGarminFetch({ group: 'summary', through: '2026-10-05', rows: rows('resting_hr', 9, '2026-09-26', (i) => 50 + i) });
+    await render(h.wrap(<InsightsScreen />));
+    await screen.findByTestId('garmin-insight-resting_hr');
+    await act(async () => { await h.controller.setToggle('restingHr', false); });
+    await waitFor(() => expect(screen.queryByTestId('garmin-insight-resting_hr')).toBeNull());
+    expect(screen.queryByTestId('garmin-insights-title')).toBeNull();
+  });
+
+  test('complete Garmin days feed Patterns', async () => {
+    const h = await makeGarminHarness();
+    await moodDays(h, 30, FROM, (i) => (i % 2 ? 8 : 4) + (i % 3 === 0 ? 1 : 0));
+    await h.store.applyGarminFetch({ group: 'sleep', through: '2026-10-05', rows: rows('sleep_min', 30, FROM, (i) => (i % 2 ? 480 : 360)) });
+    await render(h.wrap(<InsightsScreen />));
+    const pattern = await screen.findByTestId('pattern-0');
+    expect(String(pattern.props.children)).toMatch(/Sleep \(Garmin\)/);
+  });
+
+  test('partial days never feed Patterns or the cards', async () => {
+    const h = await makeGarminHarness();
+    await moodDays(h, 30, FROM, (i) => (i % 2 ? 8 : 4) + (i % 3 === 0 ? 1 : 0));
+    await h.store.applyGarminFetch({ group: 'sleep', through: '2026-10-05', rows: rows('sleep_min', 30, FROM, (i) => (i % 2 ? 480 : 360), false) });
+    await render(h.wrap(<InsightsScreen />));
+    await screen.findByTestId('patterns-card');
+    await waitFor(() => expect(screen.queryByTestId('pattern-0')).toBeNull());
+    expect(screen.queryByTestId('garmin-insights-title')).toBeNull();
+  });
 });

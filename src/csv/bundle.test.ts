@@ -103,3 +103,12 @@ describe('malformed input aborts with nothing written', () => {
     expect(r.errors[0]).toMatchObject({ file: 'questions.csv', row: 2 });
   });
 });
+
+test('Garmin data never goes into the export: the bundle is exactly questions.csv + answers.csv', async () => {
+  const s = await seeded();
+  await s.applyGarminFetch({ group: 'steps', through: '2026-12-03', rows: [{ date: '2026-10-01', metric: 'steps', value: 123456, complete: true }] });
+  const zip = unzipSync(await exportBundle(s));
+  expect(Object.keys(zip).sort()).toEqual(['answers.csv', 'questions.csv']);
+  const text = strFromU8(zip['answers.csv']!) + strFromU8(zip['questions.csv']!);
+  expect(text).not.toMatch(/steps|123456|garmin/i);
+});

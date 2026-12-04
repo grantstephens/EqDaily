@@ -2,6 +2,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import React from 'react';
 
 import type { NewQuestion } from '../domain/question';
+import { TOKEN_PATH } from '../garmin/client';
+import { garminRoute } from '../garmin/fakes';
+import { makeGarminHarness } from '../testing/garminHarness';
 import { makeHarness } from '../testing/harness';
 import { TEMPLATES } from '../domain/templates';
 import { TodayScreen } from './Today';
@@ -196,5 +199,93 @@ describe('Done button for the keyboard', () => {
     await open(async (x) => { await x.store.addQuestion(note('Notes')); await x.store.addQuestion(yes); });
     await fireEvent(await screen.findByTestId('text-input'), 'focus');
     expect(screen.queryByTestId('text-done')).toBeNull();
+  });
+});
+
+describe('Garmin', () => {
+  type GH = Awaited<ReturnType<typeof makeGarminHarness>>;
+  async function openG(opts: Parameters<typeof makeGarminHarness>[0] = {}, seed: (h: GH) => Promise<void> = async () => {}) {
+    const h = await makeGarminHarness(opts);
+    onboarding.__set(true);
+    await seed(h);
+    await render(h.wrap(<TodayScreen />));
+    return h;
+  }
+  const stepsRows = (date: string) => [
+    { date, metric: 'steps' as const, value: 6120, complete: false },
+    { date, metric: 'step_goal' as const, value: 8000, complete: true },
+  ];
+
+  test('the card shows stored data below the questions, partial values marked "(so far)"', async () => {
+    await openG({}, async (h) => {
+      await h.store.addQuestion(yes);
+      await h.store.applyGarminFetch({ group: 'steps', through: '2026-10-05', rows: stepsRows('2026-10-05') });
+    });
+    await screen.findByText('Steps: 6,120 of 8,000 (so far)');
+    expect(screen.getByTestId('garmin-card')).toBeTruthy();
+    expect(screen.getByText('Exercise')).toBeTruthy();
+  });
+  test('a past day shows its stored data and makes no network call', async () => {
+    const h = await openG({}, async (x) => {
+      await x.store.addQuestion(yes);
+      await x.store.applyGarminFetch({ group: 'steps', through: '2026-10-05', rows: stepsRows('2026-10-04').map((r) => ({ ...r, complete: true })) });
+    });
+    await fireEvent.press(await screen.findByTestId('date-prev'));
+    await screen.findByTestId('garmin-line-steps');
+    expect(h.calls).toHaveLength(0);
+  });
+  test('connected with no data for the day says so', async () => {
+    await openG({}, async (h) => { await h.store.addQuestion(yes); });
+    await screen.findByText('No Garmin data for this day yet.');
+  });
+  test('not connected and nothing stored: no card', async () => {
+    await openG({ connected: false }, async (h) => { await h.store.addQuestion(yes); });
+    await screen.findByText('Exercise');
+    expect(screen.queryByTestId('garmin-card')).toBeNull();
+  });
+  test('answering the last question of today schedules a sync that runs when the timer fires', async () => {
+    const h = await openG({}, async (x) => { await x.store.addQuestion(yes); await x.store.addQuestion(mood); });
+    await fireEvent.press(await screen.findByTestId('yesno-yes'));
+    expect(h.sched.pending()).toBeNull();
+    await fireEvent.press(screen.getByTestId('scale-plus'));
+    await waitFor(() => expect(h.sched.pending()).not.toBeNull());
+    expect(h.sched.pending()!.ms).toBe(5000);
+    await act(async () => { h.sched.fire(); });
+    await waitFor(() => expect(h.calls.length).toBeGreaterThan(0));
+  });
+  test('skipping a question after completing the day cancels the pending sync', async () => {
+    const h = await openG({}, async (x) => { await x.store.addQuestion(yes); await x.store.addQuestion(mood); });
+    await fireEvent.press(await screen.findByTestId('yesno-yes'));
+    await fireEvent.press(screen.getByTestId('scale-plus'));
+    await waitFor(() => expect(h.sched.pending()).not.toBeNull());
+    await fireEvent.press(await screen.findByTestId('scale-skip'));
+    await waitFor(() => expect(h.sched.pending()).toBeNull());
+  });
+  test("answering a past day's last question schedules nothing", async () => {
+    const h = await openG({}, async (x) => { await x.store.addQuestion(yes); await x.store.addQuestion(mood); });
+    await fireEvent.press(await screen.findByTestId('date-prev'));
+    await screen.findByText('Sun 4 Oct 2026');
+    await fireEvent.press(screen.getByTestId('yesno-yes'));
+    await fireEvent.press(screen.getByTestId('scale-plus'));
+    await waitFor(async () => expect(await h.store.getAnswers('2026-10-04')).toHaveLength(2));
+    expect(h.sched.pending()).toBeNull();
+    expect(h.calls).toHaveLength(0);
+  });
+  test('a failed sync shows its line on Today', async () => {
+    const h = await openG({ route: garminRoute({ steps: { status: 500 } }) }, async (x) => { await x.store.addQuestion(yes); });
+    await fireEvent.press(await screen.findByTestId('yesno-yes'));
+    await waitFor(() => expect(h.sched.pending()).not.toBeNull());
+    await act(async () => { h.sched.fire(); });
+    await screen.findByText("Couldn't sync with Garmin — try Sync now in Settings");
+  });
+  test('a rejected key shows the replace-key line', async () => {
+    const h = await openG(
+      { route: (c) => (c.url.endsWith(TOKEN_PATH) ? { status: 401 } : { status: 200, body: '[]' }) },
+      async (x) => { await x.store.addQuestion(yes); },
+    );
+    await fireEvent.press(await screen.findByTestId('yesno-yes'));
+    await waitFor(() => expect(h.sched.pending()).not.toBeNull());
+    await act(async () => { h.sched.fire(); });
+    await screen.findByText('Garmin key needs replacing — Settings');
   });
 });

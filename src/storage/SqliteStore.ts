@@ -1,9 +1,10 @@
-import { toRfc3339Utc, type JournalDate } from '../domain/date';
+import { toRfc3339Utc, tryParseDate, type JournalDate } from '../domain/date';
 import {
   lockViolation, normalizeQuestion, planAnswerWrite, questionKey, validateQuestion,
   type Answer, type AnswerValue, type NewQuestion, type Question,
 } from '../domain/question';
-import type { ImportCounts, ImportPlan, OptionUsage, Store } from '../domain/store';
+import { isGarminGroup, isGarminMetric, type StoredGarminRow } from '../domain/garminMetrics';
+import type { GarminFetchResult, GarminSyncState, ImportCounts, ImportPlan, OptionUsage, Store } from '../domain/store';
 import { fromRow, toConfigJson, type QuestionRow } from './questionRow';
 import type { SqlDatabase } from './sql';
 
@@ -18,11 +19,18 @@ CREATE INDEX IF NOT EXISTS answer_by_question ON answer(question_id, date);
 CREATE TABLE IF NOT EXISTS option_usage (
   question_id INTEGER NOT NULL, option TEXT NOT NULL, count INTEGER NOT NULL,
   last_used TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (question_id, option));
+CREATE TABLE IF NOT EXISTS garmin_day (
+  date TEXT NOT NULL, metric TEXT NOT NULL, value REAL NOT NULL,
+  complete INTEGER NOT NULL, fetched TEXT NOT NULL, PRIMARY KEY (date, metric));
+CREATE INDEX IF NOT EXISTS garmin_day_by_metric ON garmin_day(metric, date);
+CREATE TABLE IF NOT EXISTS garmin_group (
+  grp TEXT PRIMARY KEY, fetched_through TEXT NOT NULL, fetched TEXT NOT NULL);
 `;
 
 interface AnswerRow { date: string; question_id: number; value: string; updated: string }
 const toAnswer = (r: AnswerRow): Answer =>
   ({ date: r.date, questionId: r.question_id, value: JSON.parse(r.value) as AnswerValue, updated: r.updated });
+interface GarminDayRow { date: string; metric: string; value: number; complete: number; fetched: string }
 
 /**
  * SqliteStore is the Android Store, written against the SqlDatabase seam so
@@ -218,6 +226,67 @@ export class SqliteStore implements Store {
         counts.answersAdded++;
       }
       return counts;
+    });
+  }
+
+  garminBetween(from: JournalDate, to: JournalDate): Promise<StoredGarminRow[]> {
+    return this.serial(async () =>
+      (await this.db.all<GarminDayRow>(
+        'SELECT date, metric, value, complete, fetched FROM garmin_day WHERE date BETWEEN ? AND ? ORDER BY date, metric', [from, to]))
+        .filter((r) => isGarminMetric(r.metric))
+        .map((r) => ({ date: r.date, metric: r.metric as StoredGarminRow['metric'], value: r.value, complete: r.complete === 1, fetched: r.fetched })));
+  }
+
+  garminSyncState(): Promise<GarminSyncState> {
+    return this.serial(async () => {
+      const state: GarminSyncState = { fetchedThrough: {}, oldestIncomplete: {} };
+      for (const r of await this.db.all<{ grp: string; fetched_through: string }>('SELECT grp, fetched_through FROM garmin_group')) {
+        if (isGarminGroup(r.grp)) state.fetchedThrough[r.grp] = r.fetched_through;
+      }
+      for (const r of await this.db.all<{ metric: string; d: string }>(
+        'SELECT metric, MIN(date) AS d FROM garmin_day WHERE complete = 0 GROUP BY metric')) {
+        if (isGarminMetric(r.metric)) state.oldestIncomplete[r.metric] = r.d;
+      }
+      return state;
+    });
+  }
+
+  applyGarminFetch(result: GarminFetchResult): Promise<void> {
+    return this.tx(async () => {
+      // Validate everything before the first write: a bad row must leave no trace.
+      if (!isGarminGroup(result.group)) throw new Error('invalid Garmin data: group');
+      if (tryParseDate(result.through) === null) throw new Error('invalid Garmin data: through');
+      for (const row of result.rows) {
+        if (tryParseDate(row.date) === null) throw new Error('invalid Garmin data: date');
+        if (!isGarminMetric(row.metric)) throw new Error('invalid Garmin data: metric');
+        if (!Number.isFinite(row.value)) throw new Error('invalid Garmin data: value');
+      }
+      const fetched = this.stamp();
+      for (const row of result.rows) {
+        await this.db.run(
+          'INSERT INTO garmin_day (date, metric, value, complete, fetched) VALUES (?, ?, ?, ?, ?) ' +
+          'ON CONFLICT(date, metric) DO UPDATE SET value = excluded.value, ' +
+          'complete = MAX(garmin_day.complete, excluded.complete), fetched = excluded.fetched',
+          [row.date, row.metric, row.value, row.complete ? 1 : 0, fetched],
+        );
+      }
+      await this.db.run(
+        'INSERT INTO garmin_group (grp, fetched_through, fetched) VALUES (?, ?, ?) ' +
+        'ON CONFLICT(grp) DO UPDATE SET fetched_through = MAX(garmin_group.fetched_through, excluded.fetched_through), ' +
+        'fetched = excluded.fetched',
+        [result.group, result.through, fetched],
+      );
+    });
+  }
+
+  garminDayCount(): Promise<number> {
+    return this.serial(async () => (await this.db.all<{ n: number }>('SELECT COUNT(DISTINCT date) AS n FROM garmin_day'))[0]!.n);
+  }
+
+  wipeGarminData(): Promise<void> {
+    return this.tx(async () => {
+      await this.db.run('DELETE FROM garmin_day');
+      await this.db.run('DELETE FROM garmin_group');
     });
   }
 

@@ -4,9 +4,12 @@ import { ActivityIndicator, Button, Text } from 'react-native-paper';
 
 import { touchButton } from '../components/touch';
 
+import { GarminInsights } from '../components/insights/GarminInsights';
 import { InsightCard } from '../components/insights/InsightCard';
 import { PatternsCard } from '../components/insights/PatternsCard';
 import { StatsStrip } from '../components/insights/StatsStrip';
+import { garminSummary, insightSeries, type GarminChartSummary } from '../domain/garminSeries';
+import { useGarmin } from '../GarminContext';
 import type { JournalDate } from '../domain/date';
 import { findPatternsWithFallback, type PatternsResult } from '../domain/patterns';
 import type { Question } from '../domain/question';
@@ -29,9 +32,12 @@ const RANGES: { value: string; label: string; spoken: string; choice: RangeChoic
 /** Insights: per-question graphs and summaries over a chosen window. */
 export function InsightsScreen() {
   const { store, now, revision, answersVersion } = useTracker();
+  const garmin = useGarmin();
+  const controller = garmin?.controller ?? null;
+  const gSnap = garmin?.snapshot ?? null;
   const end = useToday(now);
   const [range, setRange] = useState<RangeChoice>(30);
-  const [state, setState] = useState<{ cards: CardData[]; dates: JournalDate[]; empty: boolean; first: JournalDate | null; patterns: PatternsResult; streak: { current: number; best: number }; week: WeeklySummary; yes: Map<number, number> } | null>(null);
+  const [state, setState] = useState<{ cards: CardData[]; dates: JournalDate[]; empty: boolean; first: JournalDate | null; patterns: PatternsResult; streak: { current: number; best: number }; week: WeeklySummary; yes: Map<number, number>; garmin: GarminChartSummary[] } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -45,7 +51,12 @@ export function InsightsScreen() {
         const from = prev[0] ?? dates[0]!;
         const answers = await store.answersBetween(first !== null && first < from ? first : from, end);
         const cards = questions.map((question) => ({ question, summary: summarize(question, answers, dates, answers, prev, first) }));
-        const patterns = findPatternsWithFallback(questions, answers, dates, allDates);
+        // Garmin: only complete rows of switched-on headline metrics (insightSeries), read from the local database.
+        const gFrom = first !== null && first < from ? first : from;
+        const gRows = controller && gSnap ? await store.garminBetween(gFrom, end) : [];
+        const gSeries = gSnap ? insightSeries(gRows, gSnap.settings.metrics) : [];
+        const patterns = findPatternsWithFallback(questions, answers, dates, allDates, gSeries);
+        const gSummaries = gSeries.map((s) => garminSummary(s, dates, prev)).filter((g) => g.points.length > 0);
         const loggedDays = answers.map((x) => x.date);
         const streak = { current: currentStreak(loggedDays, end), best: longestStreak(loggedDays) };
         const week = weeklySummary(questions, answers, end, first);
@@ -55,13 +66,13 @@ export function InsightsScreen() {
           const values = new Map(answers.filter((x) => x.questionId === question.id).map((x) => [x.date, x.value === true] as const));
           yes.set(question.id, yesStreak(values, end));
         }
-        if (!cancelled) setState({ cards, dates, empty: questions.length === 0 || first === null, first, patterns, streak, week, yes });
+        if (!cancelled) setState({ cards, dates, empty: questions.length === 0 || first === null, first, patterns, streak, week, yes, garmin: gSummaries });
       } catch (e) {
         await notify('Could not load Insights', e instanceof Error ? e.message : String(e));
       }
     })();
     return () => { cancelled = true; };
-  }, [store, end, range, revision, answersVersion]);
+  }, [store, end, range, revision, answersVersion, controller, gSnap?.dataVersion]);
 
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
@@ -82,6 +93,7 @@ export function InsightsScreen() {
       {state?.empty && <Text>Nothing to show yet — answer some questions on Today.</Text>}
       {state && !state.empty && <StatsStrip streak={state.streak} week={state.week} />}
       {state && !state.empty && <PatternsCard result={state.patterns} />}
+      {state && !state.empty && <GarminInsights summaries={state.garmin} dates={state.dates} />}
       {state && !state.empty && state.cards.map((c) => (
         <InsightCard key={c.question.id} question={c.question} summary={c.summary} dates={state.dates} yesStreak={state.yes.get(c.question.id)} since={state.first} />
       ))}

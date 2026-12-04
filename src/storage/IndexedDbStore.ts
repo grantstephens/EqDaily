@@ -3,7 +3,8 @@ import {
   lockViolation, normalizeQuestion, planAnswerWrite, questionKey, validateQuestion,
   type Answer, type AnswerValue, type NewQuestion, type Question,
 } from '../domain/question';
-import type { ImportCounts, ImportPlan, OptionUsage, Store } from '../domain/store';
+import type { StoredGarminRow } from '../domain/garminMetrics';
+import type { GarminFetchResult, GarminSyncState, ImportCounts, ImportPlan, OptionUsage, Store } from '../domain/store';
 
 const Q = 'question';
 const A = 'answer';
@@ -232,6 +233,21 @@ export class IndexedDbStore implements Store {
       return counts;
     });
   }
+
+  // The web build has no Garmin source (Garmin's servers refuse browser requests): nothing is ever stored.
+  garminBetween(_from: JournalDate, _to: JournalDate): Promise<StoredGarminRow[]> { return Promise.resolve([]); }
+
+  garminSyncState(): Promise<GarminSyncState> {
+    return Promise.resolve({ fetchedThrough: {}, oldestIncomplete: {} });
+  }
+
+  applyGarminFetch(_result: GarminFetchResult): Promise<void> {
+    return Promise.reject(new Error('Garmin sync is not available in the browser'));
+  }
+
+  garminDayCount(): Promise<number> { return Promise.resolve(0); }
+
+  wipeGarminData(): Promise<void> { return Promise.resolve(); }
 
   async close(): Promise<void> {
     this.db.close();

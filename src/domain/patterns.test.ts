@@ -2,6 +2,8 @@
 import { addDays } from './date';
 import { buildSignals, describePattern, findPatterns, findPatternsWithFallback, type Pattern } from './patterns';
 import type { Answer, Question } from './question';
+import { garminSeriesId } from './garminMetrics';
+import type { GarminSeries } from './garminSeries';
 
 const base = { hideFromInsights: false, sort: 0, archivedAt: null, created: 'T' };
 const mood: Question = { ...base, id: 1, label: 'Mood', type: 'scale', config: { min: 0, max: 10 } };
@@ -395,4 +397,103 @@ describe('describePattern', () => {
     expect(describePattern(p)).not.toContain('earlier');
     expect(describePattern(p)).not.toContain('later');
   });
+});
+
+const gs = (metric: Parameters<typeof garminSeriesId>[0], label: string, vals: number[], from = START, unit?: string, decimals = 1): GarminSeries =>
+  ({ metric, id: garminSeriesId(metric), label, unit, decimals, values: new Map(vals.map((v, i) => [addDays(from, i), v])) });
+
+describe('Patterns with Garmin series', () => {
+  test('buildSignals: a Garmin series becomes a numeric series and, with 10+ days, a "higher than usual" signal', () => {
+    const d = span(12);
+    const s = gs('sleep_min', 'Sleep (Garmin)', d.map((_, i) => 6 + (i % 2) * 2), START, 'h');
+    const { numeric, binary } = buildSignals([], [], d, [s]);
+    expect(numeric).toHaveLength(1);
+    expect(numeric[0]).toMatchObject({ questionId: s.id, label: 'Sleep (Garmin)', type: 'number', unit: 'h', decimals: 1 });
+    expect(binary).toHaveLength(1);
+    expect(binary[0]).toMatchObject({ questionId: s.id, derived: 'high', sourceType: 'number' });
+    const few = gs('steps', 'Steps (Garmin)', [1, 2, 3], START, undefined, 0);
+    expect(buildSignals([], [], span(3), [few]).binary).toHaveLength(0);
+  });
+  test('buildSignals ignores Garmin days outside the window', () => {
+    const s = gs('steps', 'Steps (Garmin)', [1, 2, 3, 4, 5], START, undefined, 0);
+    expect(buildSignals([], [], span(2), [s]).numeric[0]!.values.size).toBe(2);
+  });
+
+  test('a night of more sleep goes with a better mood: found, Garmin as the signal', () => {
+    const d = span(40);
+    const F = flagsFor(40);
+    const sleep = gs('sleep_min', 'Sleep (Garmin)', F.map((f) => (f ? 8 : 6)), START, 'h'); // exactly two values: the "high" split is then exactly the flagged days
+    const answers = d.map((day, i) => a(mood, day, (F[i] ? 8 : 4) + jitter(i)));
+    const r = findPatterns([mood], answers, d, [sleep]);
+    expect(r.status).toBe('found');
+    if (r.status !== 'found') return;
+    const p = r.patterns[0]!;
+    expect(p.signal).toMatchObject({ questionId: sleep.id, derived: 'high', label: 'Sleep (Garmin)' });
+    expect(p.outcome.label).toBe('Mood');
+    expect(p.onMean).toBeGreaterThan(p.offMean);
+    expect(describePattern(p)).toMatch(/^On days Sleep \(Garmin\) was higher than usual, Mood averages /);
+  });
+  test('exercise goes with more steps: found, Garmin as the outcome, formatted without decimals', () => {
+    const d = span(40);
+    const F = flagsFor(40);
+    const steps = gs('steps', 'Steps (Garmin)', F.map((f, i) => (f ? 10000 : 6000) + i * 3), START, undefined, 0);
+    const answers = d.map((day, i) => a(ex, day, F[i]!));
+    const r = findPatterns([ex], answers, d, [steps]);
+    expect(r.status).toBe('found');
+    if (r.status !== 'found') return;
+    expect(r.patterns[0]!.outcome).toMatchObject({ questionId: steps.id, label: 'Steps (Garmin)', decimals: 0 });
+    expect(describePattern(r.patterns[0]!)).toMatch(/Steps \(Garmin\) averages \d+ vs \d+ when it was No/);
+  });
+  test('two Garmin series are never compared with each other, however well they track', () => {
+    const d = span(40);
+    const F = flagsFor(40);
+    const sleep = gs('sleep_min', 'Sleep (Garmin)', F.map((f) => (f ? 8 : 6)), START, 'h');
+    const hrv = gs('hrv_night', 'HRV (Garmin)', F.map((f) => (f ? 60 : 40)), START, 'ms', 0);
+    const constantMood = d.map((day) => a(mood, day, 5)); // no variance: mood can pair with nothing
+    expect(findPatterns([mood], constantMood, d, [sleep, hrv]).status).toBe('none');
+  });
+  test('Garmin days alone cannot make "keep logging" disappear', () => {
+    const d = span(30);
+    const sleep = gs('sleep_min', 'Sleep (Garmin)', d.map((_, i) => 6 + (i % 4)), START, 'h');
+    expect(findPatterns([mood], [a(mood, d[0]!, 5), a(mood, d[1]!, 6), a(mood, d[2]!, 4)], d, [sleep]).status).toBe('insufficient');
+    expect(findPatterns([], [], d, [sleep]).status).toBe('insufficient');
+  });
+  test('a lone slider question is comparable once Garmin supplies a signal', () => {
+    const d = span(30);
+    const rnd = mulberry32(5);
+    const sleep = gs('sleep_min', 'Sleep (Garmin)', d.map(() => 5 + rnd() * 4), START, 'h');
+    const answers = d.map((day) => a(mood, day, Math.floor(rnd() * 11)));
+    expect(['none', 'found']).toContain(findPatterns([mood], answers, d, [sleep]).status);
+  });
+  test('pure noise including nine Garmin series almost never produces a finding (Bonferroni counts Garmin comparisons)', () => {
+    let hits = 0;
+    const runs = 200;
+    for (let seed = 1; seed <= runs; seed++) {
+      const rnd = mulberry32(seed);
+      const d = span(40);
+      const answers: Answer[] = [];
+      d.forEach((day) => { answers.push(a(ex, day, rnd() < 0.5)); answers.push(a(mood, day, Math.floor(rnd() * 11))); });
+      const metrics = ['sleep_min', 'resting_hr', 'hrv_night', 'steps', 'stress_avg', 'bb_charged', 'spo2_avg', 'weight_kg', 'hydration_ml'] as const;
+      const series = metrics.map((m) => gs(m, m, d.map(() => rnd() * 100), START));
+      if (findPatterns([mood, ex], answers, d, series).status === 'found') hits++;
+    }
+    expect(hits).toBeLessThanOrEqual(22); // ~5% of 200 = 10 expected. Without the correction nearly every run would hit, so any bound far below 200 catches a broken correction.
+  });
+  test('a lag-1 Garmin finding pairs with the next calendar day across a month end', () => {
+    const from = '2026-10-20';
+    const d = span(40, from);
+    const F = flagsFor(40);
+    const sleep = gs('sleep_min', 'Sleep (Garmin)', F.map((f) => (f ? 8 : 6)), from, 'h');
+    const answers = d.map((day, i) => a(mood, day, (i > 0 && F[i - 1] ? 8 : 4) + jitter(i))); // mood follows the PREVIOUS night
+    const r = findPatterns([mood], answers, d, [sleep]);
+    expect(r.status).toBe('found');
+    if (r.status === 'found') expect(r.patterns[0]!.lag).toBe(1);
+  });
+});
+
+test('describePattern uses the outcome decimals; questions keep one decimal', () => {
+  const base2 = { signal: { questionId: 2, label: 'Exercise', sourceType: 'yesno' as const }, lag: 0 as const, onMean: 9123.4, offMean: 6000.2, onDays: 15, offDays: 16, d: 1.2 };
+  expect(describePattern({ ...base2, outcome: { questionId: -9, label: 'Steps (Garmin)', type: 'number', decimals: 0 } }))
+    .toBe('On days Exercise was Yes, Steps (Garmin) averages 9123 vs 6000 when it was No (31 days).');
+  expect(describePattern({ ...base2, outcome: { questionId: 1, label: 'Mood', type: 'scale' } })).toContain('averages 9123.4 vs 6000.2');
 });

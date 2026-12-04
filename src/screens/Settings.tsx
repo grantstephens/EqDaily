@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import { Button, Divider, SegmentedButtons, Switch, Text } from 'react-native-paper';
+import { GarminSection } from '../components/GarminSection';
 import { touchButton } from '../components/touch';
 
 import { exportBundle, exportFileName, formatRowError, importBundle } from '../csv/bundle';
@@ -109,7 +110,7 @@ export function SettingsScreen() {
           {stats.since ? ` · since ${displayDate(stats.since).slice(4)}` : ''}
         </Text>
       )}
-      <Text>Everything stays on this device. Uninstalling the app deletes it, so export a backup first.</Text>
+      <Text>Everything stays on this device unless you switch on Garmin sync or usage sharing. Uninstalling the app deletes it, so export a backup first.</Text>
       <Button {...touchButton} testID="export-button" mode="contained-tonal" disabled={busy} onPress={doExport}>Export backup (.zip)</Button>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <Text>Overwrite existing answers</Text>
@@ -131,6 +132,8 @@ export function SettingsScreen() {
       <Text variant="bodySmall">
         Off by default. When on, EqDaily tells a self-hosted counter which screen you opened — screen names only. Never your questions, answers or dates, and nothing else leaves your device.
       </Text>
+
+      <GarminSection />
 
       {Platform.OS !== 'web' && (
         <>

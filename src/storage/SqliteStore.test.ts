@@ -45,3 +45,24 @@ describe('SqliteStore.allAnswers', () => {
     }
   });
 });
+
+describe('SqliteStore migration', () => {
+  test('a database from before Garmin sync opens, keeps its answers, and gains the Garmin tables', async () => {
+    const db = openNodeSqlite(':memory:');
+    await db.exec(`
+      CREATE TABLE question (id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL, type TEXT NOT NULL,
+        config TEXT NOT NULL, sort INTEGER NOT NULL, archived_at TEXT, created TEXT NOT NULL);
+      CREATE TABLE answer (date TEXT NOT NULL, question_id INTEGER NOT NULL REFERENCES question(id),
+        value TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY (date, question_id));
+      CREATE TABLE option_usage (question_id INTEGER NOT NULL, option TEXT NOT NULL, count INTEGER NOT NULL,
+        last_used TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (question_id, option));
+      INSERT INTO question (label, type, config, sort, created) VALUES ('Mood', 'scale', '{"min":0,"max":10}', 0, '2026-10-01T00:00:00Z');
+      INSERT INTO answer VALUES ('2026-10-01', 1, '7', '2026-10-01T00:00:00Z');
+    `);
+    const store = await SqliteStore.open(db);
+    expect((await store.getAnswers('2026-10-01')).map((a) => a.value)).toEqual([7]);
+    await store.applyGarminFetch({ group: 'steps', through: '2026-12-03', rows: [{ date: '2026-12-02', metric: 'steps', value: 9000, complete: true }] });
+    expect(await store.garminDayCount()).toBe(1);
+    await store.close();
+  });
+});

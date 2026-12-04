@@ -1,5 +1,17 @@
+import type { GarminGroup, GarminMetric, GarminRow, StoredGarminRow } from './garminMetrics';
 import type { JournalDate } from './date';
 import type { Answer, AnswerValue, NewQuestion, Question } from './question';
+
+/** What the store knows about earlier Garmin fetches; input to planWindows. */
+export interface GarminSyncState {
+  fetchedThrough: Partial<Record<GarminGroup, JournalDate>>;    // per group: last date a successful fetch covered
+  oldestIncomplete: Partial<Record<GarminMetric, JournalDate>>; // per metric: oldest row with complete = false
+}
+export interface GarminFetchResult {
+  group: GarminGroup;
+  through: JournalDate;  // watermark: the `to` of the window just fetched (today at fetch time)
+  rows: GarminRow[];     // already filtered to enabled metrics
+}
 
 export interface OptionUsage { option: string; count: number; lastUsed: string }
 
@@ -55,5 +67,20 @@ export interface Store {
   allAnswers(): AsyncIterable<Answer>;
   /** applyImport writes the whole plan atomically or not at all. */
   applyImport(plan: ImportPlan, overwrite: boolean): Promise<ImportCounts>;
+  /** garminBetween is inclusive at both ends, ordered by (date, metric). */
+  garminBetween(from: JournalDate, to: JournalDate): Promise<StoredGarminRow[]>;
+  garminSyncState(): Promise<GarminSyncState>;
+  /**
+   * applyGarminFetch upserts the rows and advances the group's watermark in ONE transaction. Idempotent:
+   * applying the same result twice leaves one row per (date, metric). A later fetch overwrites value and
+   * `fetched`; `complete` only ever goes 0 → 1 (a stale partial can never downgrade a finished day). The
+   * watermark never moves backwards. An invalid row (bad date/metric/non-finite value) or group rejects the
+   * whole call and writes nothing.
+   */
+  applyGarminFetch(result: GarminFetchResult): Promise<void>;
+  /** garminDayCount is the number of distinct dates with at least one stored row. */
+  garminDayCount(): Promise<number>;
+  /** wipeGarminData deletes every Garmin row and watermark. Never touches questions or answers. */
+  wipeGarminData(): Promise<void>;
   close(): Promise<void>;
 }

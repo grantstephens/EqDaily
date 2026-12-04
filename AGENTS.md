@@ -29,10 +29,11 @@ Layered, dependencies pointing inward. Only `App.tsx` imports from `src/screens`
 
 | Directory | Role |
 |---|---|
-| `src/domain` | Pure logic, no React/Expo: dates, the question model and validation (`question.ts`), lock rules, answer normalisation (`planAnswerWrite`), option ranking, time maths, stepping, statistics (`stats.ts`), Patterns (`patterns.ts`, `patternStats.ts`), streaks and the weekly summary (`streaks.ts`, `weekly.ts`), starter templates and the setup-guide state machine (`guide.ts`), import planning, and the `Store` interface. Runs in plain Node Jest. |
+| `src/domain` | Pure logic, no React/Expo: dates, the question model and validation (`question.ts`), lock rules, answer normalisation (`planAnswerWrite`), option ranking, time maths, stepping, statistics (`stats.ts`), Patterns (`patterns.ts`, `patternStats.ts`), streaks and the weekly summary (`streaks.ts`, `weekly.ts`), starter templates and the setup-guide state machine (`guide.ts`), import planning, and the `Store` interface. Garmin metric catalogue, parsing, window planning, formatting and Insights series (`garmin*.ts`). Runs in plain Node Jest. |
 | `src/storage` | `SqliteStore` (Android, via the `SqlDatabase` seam: `expo-sqlite` on device, `node:sqlite` in tests) and `IndexedDbStore` (web), both held to one behavioural contract (`storeContract.ts`) run against each. |
+| `src/garmin` | Garmin HTTP client, one sync run and the controller (auto-sync trigger, connect/disconnect). No React; fetch, key store, prefs, clock and timer are injected so tests use fakes (`fakes.ts`). |
 | `src/csv` | `bundle.ts` zips `questions.csv` + `answers.csv`; `values.ts` encodes answer values; `format.ts` is the RFC 4180 reader/writer. |
-| `src/platform` | Per-target shims chosen by Metro's extension: file pick/save (bytes), dialogs, app foreground/background, theme preference, onboarding flag, opt-in analytics (`umamiPayload.ts` is the pure part). |
+| `src/platform` | Per-target shims chosen by Metro's extension: file pick/save (bytes), dialogs, app foreground/background, theme preference, onboarding flag, opt-in analytics (`umamiPayload.ts` is the pure part). Garmin key and prefs (`garminAccess.*`, `garminPrefs.*`). |
 | `src/components` | `inputs/` (one component per question type + `AnswerInput` dispatcher), `charts/` (`chartGeometry.ts` and `heatmapGeometry.ts` are pure and unit-tested; `Heatmap` is the calendar view), `insights/`. |
 | `src/screens` | Today, Insights, Settings, QuestionEditor/Form, SetupGuide (first-launch stepper over `domain/guide.ts`). |
 | `src/testing/harness.tsx` | A real `SqliteStore` on in-memory SQLite plus providers, for screen tests. |
@@ -61,16 +62,23 @@ Layered, dependencies pointing inward. Only `App.tsx` imports from `src/screens`
   arithmetic is in UTC; `today()` reads local fields. Timestamps are RFC3339 UTC.
 - **Nothing crashes on a user's device.** Store methods reject; screens `notify()`. A failed
   database open renders an error screen.
-- **No network except opt-in usage counts.** The only network code is `src/platform/analytics.*`:
-  off by default, a Settings switch turns it on, and it sends the screen name (a Umami pageview)
-  and nothing from the user's data. `INTERNET` is therefore the one declared permission; the other
-  four injectable ones stay in `android.blockedPermissions`. Verify a real build with
-  `aapt dump permissions <apk>` (`tools/verify-release-apk.sh` asserts exactly that).
+- **No network except two opt-in, off-by-default features.** (1) Usage counts: `src/platform/analytics.*`
+  sends the screen name (a Umami pageview) and nothing from the user's data. (2) Garmin sync (Android only):
+  `src/garmin/*` talks to `personal.connectapi.garmin.com` only after the user pastes their own Personal API
+  key in Settings; it sends the key (token call), the 24 h JWT and date ranges, and nothing from the user's
+  answers or questions. The key lives only in `expo-secure-store` (`src/platform/garminAccess.native.ts`) — never
+  SQLite, CSV, logs or `garmin-settings.json`. Garmin rows are never exported. `INTERNET` is still the one
+  declared permission; `android.permission.USE_BIOMETRIC` and `USE_FINGERPRINT` (pulled in by
+  `expo-secure-store`'s `androidx.biometric` dependency, unused) are in `android.blockedPermissions` along with
+  the four injectable ones. Verify a real build with `aapt dump permissions <apk>`
+  (`tools/verify-release-apk.sh` asserts exactly INTERNET).
+- **Garmin data is separate.** It lives in `garmin_day`/`garmin_group`, never in `answer`; it never auto-fills an answer; it is not exported; Patterns/Insights read only `complete` rows.
 
 ### Testing gotchas
 
 - The Jest `logic` project is pinned to `TZ=America/Los_Angeles` (a negative offset, on
   purpose — a positive one hides local-time leaks in date code). Don't change it.
+- The Jest `logic` project also matches `src/garmin/**`; Garmin tests use `src/garmin/fakes.ts` and `src/testing/garminHarness.tsx`, never the network.
 - In screen tests, `await` every `fireEvent` and `await render`; an un-awaited one corrupts
   React's act bookkeeping and later renders come out empty.
 - `jest.mock` factories may only reference variables prefixed `mock`.

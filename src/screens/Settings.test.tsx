@@ -1,8 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 
 import { exportBundle, importBundle } from '../csv/bundle';
+import { TOKEN_PATH } from '../garmin/client';
+import { garminRoute, ok } from '../garmin/fakes';
+import { GarminProvider } from '../GarminContext';
+import { makeGarminHarness } from '../testing/garminHarness';
 import { makeHarness } from '../testing/harness';
 import { ThemeProvider } from '../ThemeContext';
 import { SettingsScreen } from './Settings';
@@ -129,5 +133,142 @@ describe('anonymous usage sharing', () => {
     mockAnalytics.enabled = true;
     await openWithData();
     await waitFor(() => expect(screen.getByTestId('analytics-switch').props.value).toBe(true));
+  });
+});
+
+describe('Garmin', () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { confirm } = require('../platform/confirm') as { confirm: jest.Mock };
+  beforeEach(() => { confirm.mockReset(); confirm.mockResolvedValue(true); });
+
+  const stepsOk = ok([{ calendarDate: '2026-10-04', totalSteps: 9000, stepGoal: 8000 }]);
+  async function openG(opts: Parameters<typeof makeGarminHarness>[0] = {}) {
+    const h = await makeGarminHarness(opts);
+    await render(h.wrap(<ThemeProvider><SettingsScreen /></ThemeProvider>));
+    return h;
+  }
+  const seedRows = (h: Awaited<ReturnType<typeof makeGarminHarness>>) =>
+    h.store.applyGarminFetch({ group: 'steps', through: '2026-10-05', rows: [{ date: '2026-10-04', metric: 'steps', value: 9000, complete: true }] });
+
+  test('without a provider there is no Garmin section', async () => {
+    await openWithData();
+    await screen.findByTestId('export-button');
+    expect(screen.queryByTestId('garmin-connect-open')).toBeNull();
+    expect(screen.queryByTestId('garmin-web-note')).toBeNull();
+  });
+
+  test('on web the section only explains why Garmin is unavailable', async () => {
+    const h = await makeHarness();
+    await render(h.wrap(<GarminProvider controller={null} supported={false}><ThemeProvider><SettingsScreen /></ThemeProvider></GarminProvider>));
+    await screen.findByTestId('garmin-web-note');
+    expect(screen.queryByTestId('garmin-connect-open')).toBeNull();
+  });
+
+  test('not connected: the disclosure shows and Connect reveals the paste field', async () => {
+    await openG({ connected: false });
+    await screen.findByTestId('garmin-disclosure');
+    expect(screen.queryByTestId('garmin-key-input')).toBeNull();
+    await fireEvent.press(screen.getByTestId('garmin-connect-open'));
+    await screen.findByTestId('garmin-key-input');
+  });
+
+  test('a key Garmin rejects shows an inline error and is never stored', async () => {
+    const h = await openG({ connected: false, route: () => ({ status: 401 }) });
+    await fireEvent.press(await screen.findByTestId('garmin-connect-open'));
+    await fireEvent.changeText(await screen.findByTestId('garmin-key-input'), 'GCDC_bad');
+    await fireEvent.press(screen.getByTestId('garmin-connect'));
+    const err = await screen.findByTestId('garmin-error');
+    expect(err.props.children).toContain("didn't accept");
+    expect(h.keyBox.value).toBeNull();
+  });
+
+  test('a malformed key is refused without any network call', async () => {
+    const h = await openG({ connected: false });
+    await fireEvent.press(await screen.findByTestId('garmin-connect-open'));
+    await fireEvent.changeText(await screen.findByTestId('garmin-key-input'), 'abc');
+    await fireEvent.press(screen.getByTestId('garmin-connect'));
+    const err = await screen.findByTestId('garmin-error');
+    expect(err.props.children).toContain("doesn't look like a Garmin key");
+    expect(h.calls).toHaveLength(0);
+  });
+
+  test('a good key connects, runs the first sync, reports it, and the key field goes away', async () => {
+    const h = await openG({ connected: false, route: garminRoute({ steps: stepsOk }) });
+    await fireEvent.press(await screen.findByTestId('garmin-connect-open'));
+    await fireEvent.changeText(await screen.findByTestId('garmin-key-input'), 'GCDC_good');
+    await fireEvent.press(screen.getByTestId('garmin-connect'));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('Garmin sync', 'Garmin data is up to date.'));
+    expect(h.keyBox.value).toBe('GCDC_good');
+    const status = await screen.findByTestId('garmin-status');
+    expect(String(status.props.children)).toMatch(/^Connected · last synced/);
+    expect(screen.queryByTestId('garmin-key-input')).toBeNull();
+  });
+
+  test('connected: nine switches with their defaults, and a toggle is persisted', async () => {
+    const h = await openG();
+    expect((await screen.findByTestId('garmin-toggle-sleep')).props.value).toBe(true);
+    expect(screen.getByTestId('garmin-toggle-hydration').props.value).toBe(false);
+    for (const t of ['sleep', 'restingHr', 'hrv', 'steps', 'stress', 'bodyBattery', 'spo2', 'weight', 'hydration']) {
+      expect(screen.getByTestId(`garmin-toggle-${t}`)).toBeTruthy();
+    }
+    await fireEvent(screen.getByTestId('garmin-toggle-hydration'), 'valueChange', true);
+    await waitFor(() => expect(h.prefsBox.value.metrics.hydration).toBe(true));
+  });
+
+  test('Sync now reports the outcome through notify, including a partial one', async () => {
+    const h = await openG({ route: garminRoute({ steps: { status: 500 } }) });
+    await fireEvent.press(await screen.findByTestId('garmin-sync-now'));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('Garmin sync', expect.stringMatching(/^Synced 5 of 6 Garmin data types\./)));
+    expect(h.calls.length).toBeGreaterThan(0);
+  });
+
+  test('a rejected key explains itself and opens the paste field', async () => {
+    const h = await makeGarminHarness({ route: (c) => (c.url.endsWith(TOKEN_PATH) ? { status: 401 } : { status: 200, body: '[]' }) });
+    await h.controller.syncNow();
+    await render(h.wrap(<ThemeProvider><SettingsScreen /></ThemeProvider>));
+    await screen.findByTestId('garmin-key-input');
+    expect(String((await screen.findByTestId('garmin-status')).props.children)).toContain("Garmin didn't accept your key");
+  });
+
+  test('Disconnect asks twice: key deleted first, data wiped on OK', async () => {
+    const h = await openG();
+    await seedRows(h);
+    await fireEvent.press(await screen.findByTestId('garmin-disconnect'));
+    await waitFor(async () => expect(await h.store.garminDayCount()).toBe(0));
+    expect(h.keyBox.value).toBeNull();
+    expect(confirm.mock.calls.map((c) => c[0])).toEqual(['Disconnect Garmin?', 'Delete Garmin data too?']);
+  });
+
+  test('Disconnect can keep the data', async () => {
+    const h = await openG();
+    await seedRows(h);
+    confirm.mockReset();
+    confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await fireEvent.press(await screen.findByTestId('garmin-disconnect'));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(h.keyBox.value).toBeNull());
+    expect(await h.store.garminDayCount()).toBe(1);
+  });
+
+  test('cancelling the first dialog changes nothing', async () => {
+    const h = await openG();
+    await seedRows(h);
+    confirm.mockReset();
+    confirm.mockResolvedValueOnce(false);
+    await fireEvent.press(await screen.findByTestId('garmin-disconnect'));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(h.keyBox.value).toBe('GCDC_test');
+    expect(await h.store.garminDayCount()).toBe(1);
+  });
+
+  test('Garmin data stays out of the backup', async () => {
+    const h = await openG();
+    const q = await h.store.addQuestion({ label: 'Mood', type: 'scale', config: { min: 0, max: 10 }, hideFromInsights: false });
+    await h.store.setAnswer('2026-10-04', q.id, 4);
+    await seedRows(h);
+    await fireEvent.press(await screen.findByTestId('export-button'));
+    await waitFor(() => expect(files.saveBundle).toHaveBeenCalled());
+    const bytes = files.saveBundle.mock.calls[0]![1] as Uint8Array;
+    expect(Object.keys(unzipSync(bytes)).sort()).toEqual(['answers.csv', 'questions.csv']);
   });
 });

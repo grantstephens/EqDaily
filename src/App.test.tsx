@@ -9,6 +9,8 @@ jest.mock('./storage/openStore');
 jest.mock('./platform/onboarding', () => ({ getOnboarded: jest.fn(async () => true), setOnboarded: jest.fn(async () => {}) }));
 jest.mock('./platform/themePreference', () => ({ getThemeMode: jest.fn(async () => null), setThemeMode: jest.fn(async () => {}) }));
 jest.mock('./platform/analytics', () => ({ trackScreenView: jest.fn(async () => {}), getAnalyticsEnabled: jest.fn(async () => false), setAnalyticsEnabled: jest.fn(async () => {}) }));
+jest.mock('./platform/garminAccess', () => ({ garminSupported: false, getGarminKey: jest.fn(async () => null), setGarminKey: jest.fn(async () => {}), clearGarminKey: jest.fn(async () => {}) }));
+jest.mock('./platform/garminPrefs', () => ({ loadGarminPrefs: jest.fn(), saveGarminPrefs: jest.fn(async () => {}) }));
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { trackScreenView } = require('./platform/analytics') as { trackScreenView: jest.Mock };
 beforeEach(() => trackScreenView.mockClear());

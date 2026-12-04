@@ -17,7 +17,7 @@ module.exports = {
       displayName: 'logic',
       testEnvironment: 'node',
       testMatch: [
-        '<rootDir>/src/(domain|storage|csv|platform)/**/*.test.ts',
+        '<rootDir>/src/(domain|storage|csv|platform|garmin)/**/*.test.ts',
         '<rootDir>/src/components/charts/**/*.test.ts',
       ],
       transform: {

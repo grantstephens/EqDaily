@@ -23,9 +23,11 @@ TARGET=$(aapt dump badging "$APK" | sed -n "s/.*targetSdkVersion:'\([0-9]*\)'.*/
 echo "targetSdkVersion=$TARGET"
 [ "$TARGET" -ge 35 ] || { echo "::error::targetSdkVersion $TARGET < 35"; exit 1; }
 
-# EqDaily declares exactly one permission, INTERNET, used only by the opt-in,
-# off-by-default screen-view counter (src/platform/analytics.*). Anything else
-# is a regression.
+# EqDaily declares exactly one permission, INTERNET, used by two opt-in,
+# off-by-default features: the screen-view counter (src/platform/analytics.*) and
+# Garmin sync (src/garmin/*). expo-secure-store's androidx.biometric pulls in
+# USE_BIOMETRIC and USE_FINGERPRINT; app.json blocks them, so they must not
+# appear here. Anything else is a regression.
 # DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION is excluded deliberately: it is a
 # self-signature permission AndroidX Core auto-injects to emulate Android 13's
 # RECEIVER_NOT_EXPORTED flag on older API levels - scoped to this app's own

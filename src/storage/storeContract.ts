@@ -234,6 +234,15 @@ export function runStoreContract(name: string, newStore: () => Promise<Store>): 
       });
     });
 
+    describe('garmin: nothing stored', () => {
+      test('a fresh store has no Garmin data and wiping it is harmless', async () => {
+        expect(await store.garminBetween('2000-01-01', '2100-01-01')).toEqual([]);
+        expect(await store.garminSyncState()).toEqual({ fetchedThrough: {}, oldestIncomplete: {} });
+        expect(await store.garminDayCount()).toBe(0);
+        await expect(store.wipeGarminData()).resolves.toBeUndefined();
+      });
+    });
+
     describe('applyImport', () => {
       const plan = (answers: ImportPlan['answers'], extra = true): ImportPlan => ({
         newQuestions: extra ? [{ key: 'n1', question: yesno('Imported'), archivedAt: null }] : [],

@@ -2,6 +2,7 @@
 import { addDays, type JournalDate } from './date';
 import { mean, welch } from './patternStats';
 import type { Answer, Question } from './question';
+import type { GarminSeries } from './garminSeries';
 import { minutesToTime, timeToMinutes, unwrapTimes } from './time';
 
 /** A comparison group needs this many days of an option before it is worth testing. */
@@ -27,6 +28,7 @@ export interface NumericSeries {
   label: string;
   type: 'scale' | 'number' | 'time';
   unit?: string;
+  decimals?: number;
   values: Map<JournalDate, number>;
 }
 
@@ -37,11 +39,33 @@ const median = (xs: number[]): number => {
 };
 
 /**
+ * highSignal is the "higher than usual" on/off fact for a numeric series: above its own median, or at-or-above it
+ * when that splits the days closer to half and half. `count` is how many answers the series has; fewer than
+ * MIN_HIGH_DAYS yields nothing.
+ */
+function highSignal(
+  questionId: number, label: string, sourceType: SourceType, series: Map<JournalDate, number>, count: number,
+): BinarySignal | null {
+  if (count < MIN_HIGH_DAYS) return null;
+  const values = [...series.values()];
+  const m = median(values);
+  // Discrete answers tie at the median. Split strictly above it, or at-or-above
+  // it, whichever leaves the groups closest to half and half.
+  const above = values.filter((v) => v > m).length;
+  const atOrAbove = values.filter((v) => v >= m).length;
+  const strict = Math.abs(above / values.length - 0.5) <= Math.abs(atOrAbove / values.length - 0.5);
+  return {
+    questionId, label, sourceType, derived: 'high',
+    days: new Map([...series].map(([date, v]) => [date, strict ? v > m : v >= m])),
+  };
+}
+
+/**
  * buildSignals turns the answers inside `dates` into the facts Patterns compares.
  * Hidden questions and text questions are ignored.
  */
 export function buildSignals(
-  questions: Question[], answers: Answer[], dates: JournalDate[],
+  questions: Question[], answers: Answer[], dates: JournalDate[], garmin: readonly GarminSeries[] = [],
 ): { binary: BinarySignal[]; numeric: NumericSeries[] } {
   const inWindow = new Set(dates);
   const binary: BinarySignal[] = [];
@@ -53,21 +77,6 @@ export function buildSignals(
       .filter((x) => x.questionId === q.id && inWindow.has(x.date))
       .sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
     if (rows.length === 0) continue;
-
-    const addHigh = (series: NumericSeries, sourceType: SourceType) => {
-      if (rows.length < MIN_HIGH_DAYS) return;
-      const values = [...series.values.values()];
-      const m = median(values);
-      // Discrete answers tie at the median. Split strictly above it, or at-or-above
-      // it, whichever leaves the groups closest to half and half.
-      const above = values.filter((v) => v > m).length;
-      const atOrAbove = values.filter((v) => v >= m).length;
-      const strict = Math.abs(above / values.length - 0.5) <= Math.abs(atOrAbove / values.length - 0.5);
-      binary.push({
-        questionId: q.id, label: q.label, sourceType, derived: 'high',
-        days: new Map([...series.values].map(([date, v]) => [date, strict ? v > m : v >= m])),
-      });
-    };
 
     switch (q.type) {
       case 'yesno':
@@ -84,7 +93,8 @@ export function buildSignals(
           values: new Map(rows.map((r) => [r.date, r.value as number])),
         };
         numeric.push(series);
-        addHigh(series, q.type);
+        const high = highSignal(q.id, q.label, q.type, series.values, rows.length);
+        if (high !== null) binary.push(high);
         break;
       }
       case 'time': {
@@ -94,7 +104,8 @@ export function buildSignals(
           values: new Map(rows.map((r, i) => [r.date, unwrapped[i]!])),
         };
         numeric.push(series);
-        addHigh(series, 'time');
+        const high = highSignal(q.id, q.label, 'time', series.values, rows.length);
+        if (high !== null) binary.push(high);
         break;
       }
       case 'choice':
@@ -115,6 +126,14 @@ export function buildSignals(
       }
     }
   }
+
+  for (const g of garmin) {
+    const values = new Map([...g.values].filter(([date]) => inWindow.has(date)));
+    if (values.size === 0) continue;
+    numeric.push({ questionId: g.id, label: g.label, type: 'number', unit: g.unit, decimals: g.decimals, values });
+    const high = highSignal(g.id, g.label, 'number', values, values.size);
+    if (high !== null) binary.push(high);
+  }
   return { binary, numeric };
 }
 
@@ -130,7 +149,7 @@ export const MAX_PATTERNS = 3;
 
 export interface Pattern {
   signal: { questionId: number; label: string; sourceType: SourceType; option?: string; derived?: 'high' };
-  outcome: { questionId: number; label: string; type: 'scale' | 'number' | 'time'; unit?: string };
+  outcome: { questionId: number; label: string; type: 'scale' | 'number' | 'time'; unit?: string; decimals?: number };
   lag: 0 | 1;
   onMean: number;
   offMean: number;
@@ -159,8 +178,10 @@ interface Candidate { pattern: Pattern; p: number }
  * actually run; at most one per (signal question, outcome question) pair, at
  * most MAX_PATTERNS overall, strongest first. `dates` must be consecutive days.
  */
-export function findPatterns(questions: Question[], answers: Answer[], dates: JournalDate[]): PatternsResult {
-  const { binary, numeric } = buildSignals(questions, answers, dates);
+export function findPatterns(
+  questions: Question[], answers: Answer[], dates: JournalDate[], garmin: readonly GarminSeries[] = [],
+): PatternsResult {
+  const { binary, numeric } = buildSignals(questions, answers, dates, garmin);
   const candidates: Candidate[] = [];
   let run = 0;
   // addDays parses and formats a string; do it once per day, not once per comparison.
@@ -169,6 +190,8 @@ export function findPatterns(questions: Question[], answers: Answer[], dates: Jo
   for (const s of binary) {
     for (const o of numeric) {
       if (s.questionId === o.questionId) continue;
+      // The watch's own metrics track each other by construction; comparing them finds nothing about the user.
+      if (s.questionId < 0 && o.questionId < 0) continue;
       for (const lag of [0, 1] as const) {
         const on: number[] = [];
         const off: number[] = [];
@@ -185,7 +208,7 @@ export function findPatterns(questions: Question[], answers: Answer[], dates: Jo
           p: w.p,
           pattern: {
             signal: { questionId: s.questionId, label: s.label, sourceType: s.sourceType, option: s.option, derived: s.derived },
-            outcome: { questionId: o.questionId, label: o.label, type: o.type, unit: o.unit },
+            outcome: { questionId: o.questionId, label: o.label, type: o.type, unit: o.unit, decimals: o.decimals },
             lag, onMean: mean(on), offMean: mean(off), onDays: on.length, offDays: off.length, d: w.d,
           },
         });
@@ -193,11 +216,12 @@ export function findPatterns(questions: Question[], answers: Answer[], dates: Jo
     }
   }
   if (run === 0) {
+    // Only the user's own answers count towards "enough days": Garmin days alone prove nothing about them.
     const answered = new Set<JournalDate>();
-    for (const s of binary) for (const day of s.days.keys()) answered.add(day);
-    for (const o of numeric) for (const day of o.values.keys()) answered.add(day);
+    for (const s of binary) if (s.questionId > 0) for (const day of s.days.keys()) answered.add(day);
+    for (const o of numeric) if (o.questionId > 0) for (const day of o.values.keys()) answered.add(day);
     if (answered.size < MIN_PAIRED) return { status: 'insufficient' };
-    const pairable = binary.some((s) => numeric.some((o) => o.questionId !== s.questionId));
+    const pairable = binary.some((s) => numeric.some((o) => o.questionId !== s.questionId && (s.questionId > 0 || o.questionId > 0)));
     return { status: pairable ? 'none' : 'incomparable' };
   }
 
@@ -225,16 +249,17 @@ export function findPatterns(questions: Question[], answers: Answer[], dates: Jo
  */
 export function findPatternsWithFallback(
   questions: Question[], answers: Answer[], windowDates: JournalDate[], allDates: JournalDate[],
+  garmin: readonly GarminSeries[] = [],
 ): PatternsResult {
-  const r = findPatterns(questions, answers, windowDates);
+  const r = findPatterns(questions, answers, windowDates, garmin);
   if (r.status !== 'insufficient' || allDates.length <= windowDates.length) return r;
-  const all = findPatterns(questions, answers, allDates);
+  const all = findPatterns(questions, answers, allDates, garmin);
   return all.status === 'found' ? { ...all, fromAllData: true } : all;
 }
 
-function formatValue(type: 'scale' | 'number' | 'time', v: number, unit?: string): string {
+function formatValue(type: 'scale' | 'number' | 'time', v: number, unit?: string, decimals = 1): string {
   if (type === 'time') return minutesToTime(v);
-  return unit ? `${v.toFixed(1)} ${unit}` : v.toFixed(1);
+  return unit ? `${v.toFixed(decimals)} ${unit}` : v.toFixed(decimals);
 }
 
 /** describePattern writes one finding as a sentence. Correlation, never causation. */
@@ -261,7 +286,7 @@ export function describePattern(p: Pattern): string {
   }
   extra.push(`${p.onDays + p.offDays} days`);
 
-  const on = formatValue(p.outcome.type, p.onMean, p.outcome.unit);
-  const off = formatValue(p.outcome.type, p.offMean, p.outcome.unit);
+  const on = formatValue(p.outcome.type, p.onMean, p.outcome.unit, p.outcome.decimals);
+  const off = formatValue(p.outcome.type, p.offMean, p.outcome.unit, p.outcome.decimals);
   return `${lead}, ${p.outcome.label} averages ${on} vs ${off} ${other} (${extra.join(', ')}).`;
 }

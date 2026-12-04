@@ -17,6 +17,11 @@ import {
 } from 'react-native-paper';
 
 import type { Store } from './domain/store';
+import { createGarminClient } from './garmin/client';
+import { createGarminController } from './garmin/controller';
+import { GarminProvider } from './GarminContext';
+import { clearGarminKey, garminSupported, getGarminKey, setGarminKey } from './platform/garminAccess';
+import { loadGarminPrefs, saveGarminPrefs } from './platform/garminPrefs';
 import { trackScreenView } from './platform/analytics';
 import { InsightsScreen } from './screens/Insights';
 import { SettingsScreen } from './screens/Settings';
@@ -109,6 +114,22 @@ function AppInner() {
   // Injected once so it is a stable reference.
   const now = useMemo(() => () => new Date(), []);
   const statusBarStyle = theme.dark ? 'light' : 'dark';
+  // Android only. On web no controller exists, so no fetch, key store or Garmin code path ever runs.
+  const garminController = useMemo(() => {
+    if (!garminSupported || store === null) return null;
+    const client = createGarminClient({
+      fetch: (url, init) => fetch(url, init),
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      now: () => Date.now(),
+      getKey: getGarminKey,
+    });
+    return createGarminController({
+      store, now, client,
+      key: { get: getGarminKey, set: setGarminKey, clear: clearGarminKey },
+      prefs: { load: loadGarminPrefs, save: saveGarminPrefs },
+      schedule: (fn, ms) => { const h = setTimeout(fn, ms); return { cancel: () => clearTimeout(h) }; },
+    });
+  }, [store, now]);
 
   if (failure !== null) {
     return (
@@ -133,9 +154,11 @@ function AppInner() {
     <SafeAreaProvider>
       <StatusBar style={statusBarStyle} />
       <TrackerProvider store={store} now={now}>
-        <NavigationContainer ref={navRef} theme={theme.dark ? NavDarkTheme : NavLightTheme} onReady={reportScreen} onStateChange={reportScreen}>
-          <Tabs />
-        </NavigationContainer>
+        <GarminProvider controller={garminController} supported={garminSupported}>
+          <NavigationContainer ref={navRef} theme={theme.dark ? NavDarkTheme : NavLightTheme} onReady={reportScreen} onStateChange={reportScreen}>
+            <Tabs />
+          </NavigationContainer>
+        </GarminProvider>
       </TrackerProvider>
     </SafeAreaProvider>
   );
