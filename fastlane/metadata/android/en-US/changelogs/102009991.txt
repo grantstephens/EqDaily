@@ -1,0 +1,2 @@
+New: optional Garmin sync (Android only, off by default). Paste your own Garmin personal API key in Settings and, once you have answered everything for the day, EqDaily reads your sleep, resting heart rate, HRV, steps, stress, Body Battery and more. They show beside your answers, in Insights and in Patterns. Nothing you write is ever sent.
+New: Insights charts show a 2-week trend over a dotted long-term average, so you can see how you compare with your norm.
