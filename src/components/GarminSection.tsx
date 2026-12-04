@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, ScrollView, View } from 'react-native';
 import { Button, Divider, Switch, Text, TextInput } from 'react-native-paper';
 
 import {
@@ -11,6 +11,10 @@ import { useGarmin } from '../GarminContext';
 import { confirm, notify } from '../platform/confirm';
 import { useTracker } from '../TrackerContext';
 import { touchButton } from './touch';
+import { today } from '../domain/date';
+import { buildLogExport } from '../domain/garminLog';
+import type { GarminController, GarminSnapshot } from '../garmin/controller';
+import { saveTextFile } from '../platform/files';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -167,6 +171,81 @@ export function GarminSection() {
           {days !== null && <Text testID="garmin-days">{`Garmin data on this device: ${plural(days, 'day')}`}</Text>}
           <Text variant="bodySmall">Garmin data is not included in backups; it is re-fetched from Garmin (last 30 days).</Text>
         </>
+      )}
+
+      <GarminLogPanel controller={controller} snapshot={snapshot} />
+    </>
+  );
+}
+
+const LOG_LINES_SHOWN = 60;
+
+/**
+ * The sync log: what Garmin answered, for debugging. Request paths, status codes and the field names of each
+ * reply, never the key or any Garmin number. View it here, share it as a text file, or clear it.
+ */
+function GarminLogPanel({ controller, snapshot }: { controller: GarminController; snapshot: GarminSnapshot }) {
+  const { now } = useTracker();
+  const [open, setOpen] = useState(false);
+  const [lines, setLines] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  // Open and kept fresh: a sync that finishes while the log is showing bumps dataVersion.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void controller.logLines().then((l) => { if (live) setLines(l); });
+    return () => { live = false; };
+  }, [open, controller, snapshot.dataVersion, snapshot.syncing]);
+
+  const share = async () => {
+    setBusy(true);
+    try {
+      const text = buildLogExport(
+        { generatedAt: now(), platform: `${Platform.OS} ${Platform.Version}`, connected: snapshot.connected, settings: snapshot.settings },
+        await controller.logLines(),
+      );
+      await saveTextFile(`eqdaily-garmin-log-${today(now())}.txt`, text);
+    } catch (e) {
+      await notify('Could not share the log', message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clear = async () => {
+    try {
+      if (!(await confirm('Clear the sync log?', 'This deletes only the diagnostic log. Your key and Garmin data are untouched.'))) return;
+      await controller.clearLog();
+      setLines([]);
+    } catch (e) {
+      await notify('Could not clear the log', message(e));
+    }
+  };
+
+  const shown = lines.slice(-LOG_LINES_SHOWN);
+  return (
+    <>
+      <Divider />
+      <Text variant="titleSmall">Sync log</Text>
+      <Text variant="bodySmall">
+        A record of what Garmin answered: request paths, status codes and the field names of each reply. It never contains your key
+        or any of your Garmin numbers, stays on this device and is not part of backups. Share it if you need help working out why a sync failed.
+      </Text>
+      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+        <Button {...touchButton} testID="garmin-log-toggle" mode="outlined" onPress={() => setOpen(!open)}>{open ? 'Hide log' : 'Show log'}</Button>
+        <Button {...touchButton} testID="garmin-log-share" mode="outlined" disabled={busy} onPress={share}>Share log</Button>
+        <Button {...touchButton} testID="garmin-log-clear" mode="outlined" onPress={clear}>Clear log</Button>
+      </View>
+      {open && (
+        <View testID="garmin-log" style={{ gap: 4 }}>
+          {lines.length > LOG_LINES_SHOWN && <Text variant="bodySmall">{`Showing the latest ${LOG_LINES_SHOWN} of ${lines.length} entries. Share the log for all of them.`}</Text>}
+          <ScrollView style={{ maxHeight: 260 }} nestedScrollEnabled>
+            <Text testID="garmin-log-text" selectable variant="bodySmall" style={{ fontFamily: Platform.OS === 'android' ? 'monospace' : 'Courier' }}>
+              {shown.length > 0 ? shown.join('\n') : 'No entries yet. Connect or sync, then look again.'}
+            </Text>
+          </ScrollView>
+        </View>
       )}
     </>
   );

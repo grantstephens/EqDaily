@@ -22,6 +22,8 @@ import { createGarminController } from './garmin/controller';
 import { GarminProvider } from './GarminContext';
 import { clearGarminKey, garminSupported, getGarminKey, setGarminKey } from './platform/garminAccess';
 import { loadGarminPrefs, saveGarminPrefs } from './platform/garminPrefs';
+import { createGarminLogger } from './garmin/log';
+import { readGarminLog, writeGarminLog } from './platform/garminLog';
 import { trackScreenView } from './platform/analytics';
 import { InsightsScreen } from './screens/Insights';
 import { SettingsScreen } from './screens/Settings';
@@ -117,14 +119,16 @@ function AppInner() {
   // Android only. On web no controller exists, so no fetch, key store or Garmin code path ever runs.
   const garminController = useMemo(() => {
     if (!garminSupported || store === null) return null;
+    const logger = createGarminLogger({ read: readGarminLog, write: writeGarminLog }, now);
     const client = createGarminClient({
       fetch: (url, init) => fetch(url, init),
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       now: () => Date.now(),
       getKey: getGarminKey,
+      log: (text) => logger.log(text),
     });
     return createGarminController({
-      store, now, client,
+      store, now, client, logger,
       key: { get: getGarminKey, set: setGarminKey, clear: clearGarminKey },
       prefs: { load: loadGarminPrefs, save: saveGarminPrefs },
       schedule: (fn, ms) => { const h = setTimeout(fn, ms); return { cancel: () => clearTimeout(h) }; },

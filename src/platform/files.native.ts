@@ -50,3 +50,18 @@ export async function saveBundle(name: string, bytes: Uint8Array): Promise<strin
   });
   return name;
 }
+
+export async function saveTextFile(name: string, text: string): Promise<string> {
+  const file = new File(Paths.cache, name);
+  if (file.exists) file.delete();
+  file.create();
+  file.write(text);
+
+  if (!(await Sharing.isAvailableAsync())) return name;
+  await Sharing.shareAsync(file.uri, {
+    mimeType: 'text/plain',
+    dialogTitle: 'Share Garmin sync log',
+    UTI: 'public.plain-text',
+  });
+  return name;
+}

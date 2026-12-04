@@ -1,6 +1,7 @@
 import { GARMIN_ENDPOINTS } from '../domain/garminPlan';
 import type { GarminGroup } from '../domain/garminMetrics';
 import { TOKEN_PATH, type FetchLike } from './client';
+import { createGarminLogger, type GarminLogger } from './log';
 
 export const JWT = 'aaa.bbb.ccc';
 export interface FakeResponse { status: number; body?: string; headers?: Record<string, string> }
@@ -55,4 +56,15 @@ export function fakeScheduler() {
     pending: () => pending,
     fire: () => { const p = pending; pending = null; p?.fn(); },
   };
+}
+
+/** A real logger over an in-memory sink. `stored()` is what would be on disk; `failWrites` makes the sink reject. */
+export function fakeLogger(now: () => Date = () => new Date(Date.UTC(2026, 11, 3, 12, 0, 0))): { logger: GarminLogger; stored: () => string; failWrites: { on: boolean } } {
+  const box = { text: '' };
+  const failWrites = { on: false };
+  const logger = createGarminLogger({
+    read: async () => box.text,
+    write: async (t) => { if (failWrites.on) throw new Error('disk full'); box.text = t; },
+  }, now);
+  return { logger, stored: () => box.text, failWrites };
 }

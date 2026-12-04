@@ -1,3 +1,4 @@
+import { describeResponse, httpLine, JWT_SHAPE, redact } from '../domain/garminLog';
 import type { GarminFailureKind } from '../domain/garminSync';
 
 export const GARMIN_BASE_URL = 'https://personal.connectapi.garmin.com';
@@ -23,6 +24,8 @@ export interface GarminClientDeps {
   sleep: (ms: number) => Promise<void>;
   now: () => number; // epoch ms
   getKey: () => Promise<string | null>;
+  /** Receives one line per request attempt (path, status, timing, response shape). Never a key, token or value. */
+  log?: (text: string) => void;
 }
 
 export interface GarminClient {
@@ -32,8 +35,6 @@ export interface GarminClient {
   getJson(path: string): Promise<unknown | null>;
   forgetToken(): void;
 }
-
-const JWT_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/;
 
 interface Reply { status: number; text: string }
 
@@ -54,20 +55,28 @@ function retryWaitSeconds(body: string, retryAfter: string | null): number {
 export function createGarminClient(deps: GarminClientDeps): GarminClient {
   let cache: { token: string; key: string; mintedAt: number } | null = null;
 
-  /** send performs one request, waiting out 429s. A thrown fetch is a network failure. */
+  /** send performs one request, waiting out 429s, and logs every attempt. A thrown fetch is a network failure. */
   async function send(method: 'GET' | 'POST', url: string, headers: Record<string, string>): Promise<Reply> {
+    const path = url.replace(GARMIN_BASE_URL, '');
+    const tokenCall = path === TOKEN_PATH;
     for (let attempt = 0; ; attempt++) {
+      const started = deps.now();
       let res: Awaited<ReturnType<FetchLike>>;
       try {
         res = await deps.fetch(url, { method, headers });
-      } catch {
+      } catch (e) {
+        const why = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+        deps.log?.(httpLine({ method, path, status: null, ms: deps.now() - started, note: `network error: ${redact(why, 120)}` }));
         throw new GarminError('network');
       }
       let text = '';
       try { text = await res.text(); } catch { /* an unreadable body reads as empty */ }
+      deps.log?.(httpLine({ method, path, status: res.status, ms: deps.now() - started, note: describeResponse(res.status, text, tokenCall) }));
       if (res.status !== 429) return { status: res.status, text };
       if (attempt >= MAX_RATE_RETRIES) throw new GarminError('rate', 429);
-      await deps.sleep(retryWaitSeconds(text, res.headers.get('Retry-After')) * 1000);
+      const wait = retryWaitSeconds(text, res.headers.get('Retry-After'));
+      deps.log?.(`rate limited, waiting ${wait}s (retry ${attempt + 1} of ${MAX_RATE_RETRIES})`);
+      await deps.sleep(wait * 1000);
     }
   }
 

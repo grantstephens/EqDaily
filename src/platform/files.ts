@@ -30,3 +30,9 @@ export declare function pickBundle(): Promise<PickedFile | null>;
  * resolves null and callers should not branch on it.
  */
 export declare function saveBundle(name: string, bytes: Uint8Array): Promise<string>;
+
+/**
+ * saveTextFile hands a plain-text file to the user (Android's share sheet; a browser download) and returns the
+ * name it was given. Like saveBundle it cannot report a cancel, so it never resolves null.
+ */
+export declare function saveTextFile(name: string, text: string): Promise<string>;

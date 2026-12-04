@@ -164,3 +164,47 @@ test('no error ever carries the key, the token or the response body', async () =
     expect(e!.message).not.toContain('leaked');
   }
 });
+
+describe('logging', () => {
+  const lines: string[] = [];
+  beforeEach(() => { lines.length = 0; });
+  function logged(route: (c: FakeCall, n: number) => FakeResponse | Error) {
+    const { fetch } = fakeFetch(route);
+    const time = fakeTime();
+    return createGarminClient({ fetch, sleep: time.sleep, now: time.now, getKey: async () => KEY, log: (t) => lines.push(t) });
+  }
+
+  test('every request is one line: path, status, timing and the shape of the reply (a token is only measured)', async () => {
+    const client = logged((c) => (isToken(c) ? tokenOk() : ok([{ calendarDate: '2026-12-03', restingValue: 49 }])));
+    await client.getJson('/x?startDate=2026-12-01&endDate=2026-12-03');
+    expect(lines).toEqual([
+      `http POST ${TOKEN_PATH} -> 200 0ms: token ${JWT.length} chars, jwt-shaped`,
+      'http GET /x?startDate=2026-12-01&endDate=2026-12-03 -> 200 0ms: array(1) of {calendarDate:string,restingValue:number}',
+    ]);
+  });
+  test('no line ever contains the key, the token or a value from a body', async () => {
+    const client = logged((c) => (isToken(c) ? tokenOk() : ok([{ restingValue: 4242 }])));
+    await client.getJson('/x');
+    const text = lines.join('\n');
+    for (const secret of [KEY, 'secret-key-value', JWT, '4242']) expect(text).not.toContain(secret);
+  });
+  test("a deleted key's 404 is logged with Garmin's message but not the key's id", async () => {
+    const body = '{"message":"Personal API Key with ID 7f3edf92-e3e8-4fc4-8f81-7df2766e4d37 does not exist.","error":"NotFoundException"}';
+    await failure(logged(() => ({ status: 404, body })).verifyKey(KEY));
+    expect(lines).toEqual([`http POST ${TOKEN_PATH} -> 404 0ms: error body: {"message":"Personal API Key with ID <id> does not exist.","error":"NotFoundException"}`]);
+  });
+  test('a rate-limit wait and a network failure are both visible', async () => {
+    let n = 0;
+    await logged((c) => { if (isToken(c)) return tokenOk(); n++; return n === 1 ? { status: 429, body: '{"retryInSeconds":7}' } : ok([]); }).getJson('/x');
+    expect(lines).toContain('rate limited, waiting 7s (retry 1 of 3)');
+    expect(lines.some((l) => l.includes('-> 429 0ms: error body: {"retryInSeconds":7}'))).toBe(true);
+    lines.length = 0;
+    await failure(logged(() => new TypeError('Network request failed')).verifyKey(KEY));
+    expect(lines).toEqual([`http POST ${TOKEN_PATH} -> ERR 0ms: network error: TypeError: Network request failed`]);
+  });
+  test('an HTML error page where JSON was expected is recognisable in the log', async () => {
+    const client = logged((c) => (isToken(c) ? tokenOk() : { status: 200, body: '<html>Access Denied</html>' }));
+    await failure(client.getJson('/x'));
+    expect(lines.at(-1)).toContain('not JSON, 26 bytes, starts: "<html>Access Denied</html>"');
+  });
+});

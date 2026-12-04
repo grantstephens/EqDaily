@@ -149,3 +149,53 @@ test('a store failure becomes outcome.aborted = "storage", never a rejection', a
   jest.spyOn(s.store, 'applyGarminFetch').mockRejectedValueOnce(new Error('disk full'));
   expect((await s.run(only('steps'))).aborted).toBe('storage');
 });
+
+describe('sync log', () => {
+  async function logged(route: (c: FakeCall, n: number) => FakeResponse | Error) {
+    const store = await SqliteStore.open(openNodeSqlite(':memory:'));
+    const { fetch } = fakeFetch(route);
+    const t = fakeTime();
+    const lines: string[] = [];
+    const client = createGarminClient({ fetch, sleep: t.sleep, now: t.now, getKey: async () => 'GCDC_k', log: (x) => lines.push(x) });
+    const run = (c = client) => runGarminSync({ store, client: c, now: () => at, log: (x) => lines.push(x) }, only('steps'));
+    return { lines, run };
+  }
+
+  test('a good run says what it asked for, what came back and how many rows it kept', async () => {
+    const { lines, run } = await logged(garminRoute({ steps: steps(6000) }));
+    await run();
+    expect(lines).toContain('sync: begin, today=2026-12-03, groups=steps');
+    expect(lines).toContain('group steps [2026-11-04..2026-12-03]: ok, 2 request(s), 4 rows');
+    expect(lines).toContain('sync: end, 1 ok, 0 failed, 4 rows written');
+    expect(lines.filter((l) => l.startsWith('http GET /usersummary-service/stats/steps/daily/'))).toHaveLength(2);
+  });
+  test('a failed group names the group, its window and the HTTP status', async () => {
+    const { lines, run } = await logged(garminRoute({ steps: { status: 404, body: '{}' } }));
+    const outcome = await run();
+    expect(outcome.groupsFailed).toEqual([{ group: 'steps', kind: 'bad_response' }]);
+    expect(lines).toContain('group steps [2026-11-04..2026-12-03]: FAILED bad_response http=404 after 1 request(s)');
+    expect(lines.at(-1)).toBe('sync: end, 0 ok, 1 failed, 0 rows written');
+  });
+  test('an unexpected exception is classed as a bad response for the user but its real error goes in the log', async () => {
+    const { lines, run } = await logged(garminRoute({}));
+    const broken = { verifyKey: async () => {}, forgetToken: () => {}, getJson: async (): Promise<unknown> => { throw new TypeError('boom'); } };
+    const outcome = await run(broken);
+    expect(outcome.groupsFailed).toEqual([{ group: 'steps', kind: 'bad_response' }]);
+    expect(lines).toContain('group steps [2026-11-04..2026-12-03]: FAILED bad_response internal error: TypeError: boom after 1 request(s)');
+  });
+  test('a response with content but nothing readable in it is flagged, because that means a field name changed', async () => {
+    const drifted = await logged(garminRoute({ steps: ok([{ renamedField: 1 }]) }));
+    await drifted.run();
+    expect(drifted.lines.some((l) => l.startsWith('group steps') && l.includes('0 rows WARN: the response had content but no rows could be read'))).toBe(true);
+    const quiet = await logged(garminRoute({ steps: ok([]) }));
+    await quiet.run();
+    expect(quiet.lines.some((l) => l.includes('WARN'))).toBe(false); // an empty day is not suspicious
+  });
+  test('a dead key aborts the sync and the log says so', async () => {
+    const { lines, run } = await logged((c) => (c.url.endsWith(TOKEN_PATH) ? { status: 404, body: '{"error":"NotFoundException"}' } : ok([])));
+    const outcome = await run();
+    expect(outcome.aborted).toBe('auth');
+    expect(lines.some((l) => l.includes('FAILED auth http=404'))).toBe(true);
+    expect(lines.at(-1)).toBe('sync: end, 0 ok, 0 failed, aborted (auth), 0 rows written');
+  });
+});

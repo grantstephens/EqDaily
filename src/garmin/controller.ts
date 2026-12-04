@@ -1,4 +1,5 @@
 import { toRfc3339Utc, today } from '../domain/date';
+import { redact } from '../domain/garminLog';
 import type { GarminToggle } from '../domain/garminMetrics';
 import { defaultGarminSettings, normalizeGarminKey, type GarminSettings } from '../domain/garminSettings';
 import { describeFailure, syncSucceeded, type GarminFailureKind, type SyncOutcome } from '../domain/garminSync';
@@ -6,6 +7,7 @@ import { AUTO_SYNC_DELAY_MS, shouldAutoSync, type DayProgress } from '../domain/
 import type { Store } from '../domain/store';
 import { GarminError, type GarminClient } from './client';
 import { runGarminSync } from './sync';
+import type { GarminLogger } from './log';
 
 /** An immutable snapshot: a NEW object on every change, so useSyncExternalStore can compare by reference. */
 export interface GarminSnapshot {
@@ -26,6 +28,7 @@ export interface GarminControllerDeps {
   key: { get(): Promise<string | null>; set(k: string): Promise<void>; clear(): Promise<void> };
   prefs: { load(): Promise<GarminSettings>; save(s: GarminSettings): Promise<void> };
   client: GarminClient;
+  logger: GarminLogger;
   now: () => Date;
   schedule: (fn: () => void, ms: number) => { cancel(): void };
 }
@@ -41,7 +44,11 @@ export interface GarminController {
   disconnect(): Promise<void>;                        // deletes the key + token cache; keeps prefs and data
   wipeData(): Promise<void>;                          // store.wipeGarminData(); dataVersion++
   dayProgress(p: DayProgress): void;                  // Today calls this after each successful answer save
+  logLines(): Promise<string[]>;                      // the kept log lines, oldest first
+  clearLog(): Promise<void>;
 }
+
+type SyncReason = 'auto' | 'manual' | 'connect';
 
 const NOT_CONNECTED: SyncOutcome = { ran: false, skippedReason: 'not_connected', groupsOk: [], groupsFailed: [], aborted: null, rowsWritten: 0 };
 
@@ -67,13 +74,15 @@ export function createGarminController(deps: GarminControllerDeps): GarminContro
   const cancelTimer = () => { timer?.cancel(); timer = null; };
 
   /** execute is one run; never rejects. */
-  async function execute(): Promise<SyncOutcome> {
+  async function execute(reason: SyncReason): Promise<SyncOutcome> {
     if (!snap.connected) return NOT_CONNECTED;
     set({ syncing: true });
+    deps.logger.log(`${reason} sync requested`);
     let outcome: SyncOutcome;
     try {
-      outcome = await runGarminSync({ store: deps.store, client: deps.client, now: deps.now }, snap.settings.metrics);
-    } catch {
+      outcome = await runGarminSync({ store: deps.store, client: deps.client, now: deps.now, log: (t) => deps.logger.log(t) }, snap.settings.metrics);
+    } catch (e) {
+      deps.logger.log(`sync: unexpected failure: ${redact(e instanceof Error ? `${e.name}: ${e.message}` : String(e), 160)}`);
       outcome = { ran: true, groupsOk: [], groupsFailed: [], aborted: 'storage', rowsWritten: 0 };
     }
     const ok = syncSucceeded(outcome);
@@ -89,11 +98,11 @@ export function createGarminController(deps: GarminControllerDeps): GarminContro
   }
 
   /** start joins a run already in flight instead of duplicating it. */
-  const start = (): Promise<SyncOutcome> => (inflight ??= execute().finally(() => { inflight = null; }));
+  const start = (reason: SyncReason): Promise<SyncOutcome> => (inflight ??= execute(reason).finally(() => { inflight = null; }));
 
   async function runAuto(): Promise<void> {
     const day = today(deps.now());
-    const outcome = await start();
+    const outcome = await start('auto');
     if (syncSucceeded(outcome) && snap.settings.lastAutoDate !== day) {
       const settings = { ...snap.settings, lastAutoDate: day };
       await persist(settings);
@@ -112,6 +121,7 @@ export function createGarminController(deps: GarminControllerDeps): GarminContro
         let settings = defaultGarminSettings();
         let key: string | null = null;
         try { [settings, key] = await Promise.all([deps.prefs.load(), deps.key.get()]); } catch { /* defaults: not connected */ }
+        deps.logger.log(`app: ready, connected=${key !== null}, needsKey=${settings.needsKey}, autoSync=${settings.autoSync}`);
         set({ loaded: true, connected: key !== null, settings });
       })();
       return initPromise;
@@ -131,34 +141,39 @@ export function createGarminController(deps: GarminControllerDeps): GarminContro
     async connect(rawKey) {
       const key = normalizeGarminKey(rawKey);
       if (key === null) {
+        deps.logger.log('connect: rejected, the pasted text is not shaped like a Garmin key');
         return { ok: false, kind: 'invalid_format', message: "That doesn't look like a Garmin key. It starts with GCDC_ and has no spaces." };
       }
       try {
         await deps.client.verifyKey(key);
       } catch (e) {
         const kind: GarminFailureKind = e instanceof GarminError ? e.kind : 'network';
+        deps.logger.log(`connect: key check failed (${kind}${e instanceof GarminError && e.status ? ` http=${e.status}` : ''})`);
         return { ok: false, kind, message: kind === 'auth' ? "Garmin didn't accept this key. It may be wrong, expired or deleted." : describeFailure(kind) };
       }
       try {
         await deps.key.set(key);
       } catch {
+        deps.logger.log('connect: Garmin accepted the key but it could not be saved on this device');
         return { ok: false, kind: 'storage', message: "Couldn't save the key on this device." };
       }
       const settings = { ...snap.settings, needsKey: false };
       await persist(settings);
       set({ connected: true, settings, lastFailure: null });
-      return { ok: true, outcome: await start() };
+      deps.logger.log('connect: key accepted and stored');
+      return { ok: true, outcome: await start('connect') };
     },
 
     syncNow() {
       cancelTimer();
-      return start();
+      return start('manual');
     },
 
     async disconnect() {
       cancelTimer();
       await deps.key.clear();
       deps.client.forgetToken();
+      deps.logger.log('disconnect: key deleted from this device');
       const settings = { ...snap.settings, needsKey: false };
       await persist(settings);
       set({ connected: false, lastFailure: null, settings });
@@ -179,5 +194,9 @@ export function createGarminController(deps: GarminControllerDeps): GarminContro
       if (!eligible) return;
       timer = deps.schedule(() => { timer = null; void runAuto(); }, AUTO_SYNC_DELAY_MS);
     },
+
+    logLines: () => deps.logger.lines(),
+
+    clearLog: () => deps.logger.clear(),
   };
 }
