@@ -1,0 +1,3 @@
+New: backups now include your Garmin data (garmin.csv) and restore it, so changing phones keeps your history. Treat a backup as health data.
+New: yes/no questions show a rolling 2-week yes-rate over a dotted all-time rate, instead of the calendar.
+Fix: a deleted or rotated Garmin key now asks for a new one, instead of "Garmin sent something EqDaily didn't understand".
