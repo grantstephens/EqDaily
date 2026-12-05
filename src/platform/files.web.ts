@@ -21,7 +21,8 @@ export function pickBundle(): Promise<PickedFile | null> {
   });
 }
 
-function download(name: string, blob: Blob): string {
+export async function saveBundle(name: string, bytes: Uint8Array): Promise<string> {
+  const blob = new Blob([bytes as BlobPart], { type: 'application/zip' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -37,12 +38,4 @@ function download(name: string, blob: Blob): string {
     URL.revokeObjectURL(url);
   }, 0);
   return name;
-}
-
-export async function saveBundle(name: string, bytes: Uint8Array): Promise<string> {
-  return download(name, new Blob([bytes as BlobPart], { type: 'application/zip' }));
-}
-
-export async function saveTextFile(name: string, text: string): Promise<string> {
-  return download(name, new Blob([text], { type: 'text/plain' }));
 }

@@ -11,7 +11,7 @@ import { makeHarness } from '../testing/harness';
 import { ThemeProvider } from '../ThemeContext';
 import { SettingsScreen } from './Settings';
 
-jest.mock('../platform/files', () => ({ pickBundle: jest.fn(), saveBundle: jest.fn(async (name: string) => name), saveTextFile: jest.fn(async (name: string) => name) }));
+jest.mock('../platform/files', () => ({ pickBundle: jest.fn(), saveBundle: jest.fn(async (name: string) => name) }));
 jest.mock('../platform/confirm', () => ({ notify: jest.fn(async () => {}), confirm: jest.fn(async () => true) }));
 jest.mock('../platform/onboarding', () => ({ getOnboarded: jest.fn(async () => true), setOnboarded: jest.fn(async () => {}) }));
 const mockAnalytics = { enabled: false };
@@ -22,7 +22,7 @@ jest.mock('../platform/analytics', () => ({
 jest.mock('../platform/themePreference', () => ({ getThemeMode: jest.fn(async () => null), setThemeMode: jest.fn(async () => {}) }));
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const files = require('../platform/files') as { pickBundle: jest.Mock; saveBundle: jest.Mock; saveTextFile: jest.Mock };
+const files = require('../platform/files') as { pickBundle: jest.Mock; saveBundle: jest.Mock };
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { notify } = require('../platform/confirm') as { notify: jest.Mock };
 
@@ -30,7 +30,7 @@ const { notify } = require('../platform/confirm') as { notify: jest.Mock };
 const analytics = require('../platform/analytics') as { setAnalyticsEnabled: jest.Mock };
 
 beforeEach(() => { mockAnalytics.enabled = false; analytics.setAnalyticsEnabled.mockClear(); });
-beforeEach(() => { files.pickBundle.mockReset(); files.saveBundle.mockClear(); files.saveTextFile.mockReset(); files.saveTextFile.mockImplementation(async (name: string) => name); notify.mockClear(); });
+beforeEach(() => { files.pickBundle.mockReset(); files.saveBundle.mockClear(); notify.mockClear(); });
 
 async function openWithData() {
   const h = await makeHarness();
@@ -270,76 +270,5 @@ describe('Garmin', () => {
     await waitFor(() => expect(files.saveBundle).toHaveBeenCalled());
     const bytes = files.saveBundle.mock.calls[0]![1] as Uint8Array;
     expect(Object.keys(unzipSync(bytes)).sort()).toEqual(['answers.csv', 'questions.csv']);
-  });
-
-  describe('sync log', () => {
-    const synced = async () => {
-      const h = await openG({ route: garminRoute({ steps: stepsOk }) });
-      await fireEvent.press(await screen.findByTestId('garmin-sync-now'));
-      await waitFor(() => expect(notify).toHaveBeenCalledWith('Garmin sync', expect.any(String)));
-      return h;
-    };
-
-    test('is there even when not connected, because a failed connect is when you need it', async () => {
-      await openG({ connected: false });
-      await screen.findByTestId('garmin-log-toggle');
-      expect(screen.getByTestId('garmin-log-share')).toBeTruthy();
-      expect(screen.queryByTestId('garmin-log')).toBeNull(); // collapsed until asked for
-    });
-
-    test('Show log lists what the last sync did, and Hide log closes it', async () => {
-      await synced();
-      await fireEvent.press(screen.getByTestId('garmin-log-toggle'));
-      const text = (await screen.findByTestId('garmin-log-text')).props.children as string;
-      expect(text).toContain('manual sync requested');
-      expect(text).toContain('group steps');
-      expect(text).toContain('http GET /usersummary-service/stats/steps/daily/');
-      await fireEvent.press(screen.getByTestId('garmin-log-toggle'));
-      expect(screen.queryByTestId('garmin-log')).toBeNull();
-    });
-
-    test('a cleared log says so instead of showing a blank box', async () => {
-      await openG({ connected: false }); // starts with the "app: ready" line the app writes at launch
-      await fireEvent.press(await screen.findByTestId('garmin-log-clear'));
-      await fireEvent.press(await screen.findByTestId('garmin-log-toggle'));
-      expect((await screen.findByTestId('garmin-log-text')).props.children).toMatch(/No entries yet/);
-    });
-
-    test('Share log hands a dated text file to the share sheet, with a setup header and no key', async () => {
-      await synced();
-      await fireEvent.press(screen.getByTestId('garmin-log-share'));
-      await waitFor(() => expect(files.saveTextFile).toHaveBeenCalledTimes(1));
-      const [name, text] = files.saveTextFile.mock.calls[0] as [string, string];
-      expect(name).toBe('eqdaily-garmin-log-2026-10-05.txt');
-      expect(text).toContain('EqDaily Garmin sync log');
-      expect(text).toContain('Connected: yes');
-      expect(text).toContain('manual sync requested');
-      expect(text).not.toContain('GCDC_test');
-      expect(text).not.toContain('aaa.bbb.ccc');
-    });
-
-    test('a share that fails is reported, not swallowed', async () => {
-      await synced();
-      files.saveTextFile.mockRejectedValueOnce(new Error('no share target'));
-      await fireEvent.press(screen.getByTestId('garmin-log-share'));
-      await waitFor(() => expect(notify).toHaveBeenCalledWith('Could not share the log', 'no share target'));
-    });
-
-    test('Clear log asks first: cancelling keeps the log, confirming empties it', async () => {
-      const h = await synced();
-      confirm.mockResolvedValueOnce(false);
-      await fireEvent.press(screen.getByTestId('garmin-log-clear'));
-      expect((await h.logger.lines()).length).toBeGreaterThan(0);
-      await fireEvent.press(screen.getByTestId('garmin-log-clear'));
-      await waitFor(async () => expect(await h.logger.lines()).toEqual([]));
-    });
-
-    test('the log stays out of the backup', async () => {
-      await synced();
-      await fireEvent.press(await screen.findByTestId('export-button'));
-      await waitFor(() => expect(files.saveBundle).toHaveBeenCalled());
-      const names = Object.keys(unzipSync(files.saveBundle.mock.calls[0]![1] as Uint8Array)).sort();
-      expect(names).toEqual(['answers.csv', 'questions.csv']);
-    });
   });
 });

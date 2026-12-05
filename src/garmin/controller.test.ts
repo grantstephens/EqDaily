@@ -6,7 +6,7 @@ import { SqliteStore } from '../storage/SqliteStore';
 import { openNodeSqlite } from '../storage/nodeSqlite';
 import { createGarminClient, TOKEN_PATH } from './client';
 import { createGarminController } from './controller';
-import { fakeFetch, fakeLogger, fakeScheduler, fakeTime, garminRoute, ok, type FakeCall, type FakeResponse } from './fakes';
+import { fakeFetch, fakeScheduler, fakeTime, garminRoute, ok, type FakeCall, type FakeResponse } from './fakes';
 
 const TODAY = '2026-12-03';
 const at = new Date(2026, 11, 3, 21, 0);
@@ -30,11 +30,10 @@ async function make(opts: {
   const { fetch, calls } = fakeFetch(opts.route ?? garminRoute({}));
   const time = fakeTime();
   const sched = fakeScheduler();
-  const { logger } = fakeLogger(() => at);
-  const client = createGarminClient({ fetch, sleep: time.sleep, now: time.now, getKey: async () => keyBox.value, log: (t) => logger.log(t) });
+  const client = createGarminClient({ fetch, sleep: time.sleep, now: time.now, getKey: async () => keyBox.value });
   const forget = jest.spyOn(client, 'forgetToken');
   const controller = createGarminController({
-    store, client, logger, now: () => at, schedule: sched.schedule,
+    store, client, now: () => at, schedule: sched.schedule,
     key: { get: async () => keyBox.value, set: async (k) => { keyBox.value = k; }, clear: async () => { keyBox.value = null; } },
     prefs: {
       load: async () => prefsBox.value,
@@ -43,7 +42,7 @@ async function make(opts: {
   });
   await controller.init();
   const dataUrls = () => calls.filter((c) => !isToken(c)).map((c) => c.url);
-  return { controller, store, calls, sched, keyBox, prefsBox, saveFails, forget, dataUrls, logger };
+  return { controller, store, calls, sched, keyBox, prefsBox, saveFails, forget, dataUrls };
 }
 
 const edge = { date: TODAY, todayDate: TODAY, wasComplete: false, nowComplete: true };
@@ -226,35 +225,4 @@ test('subscribe notifies on change; snapshot is a new object only when something
   const n = seen.length;
   await h.controller.setAutoSync(true);
   expect(seen).toHaveLength(n);
-});
-
-describe('the log', () => {
-  test('records what started each sync and the connect outcome, and never the key', async () => {
-    const c = await make({ connected: false });
-    const result = await c.controller.connect('GCDC_brand-new-key-123');
-    expect(result.ok).toBe(true);
-    await c.controller.syncNow();
-    const lines = (await c.controller.logLines()).map((l) => l.replace(/^\S+ /, ''));
-    expect(lines).toContain('app: ready, connected=false, needsKey=false, autoSync=true');
-    expect(lines).toContain('connect: key accepted and stored');
-    expect(lines).toContain('connect sync requested');
-    expect(lines).toContain('manual sync requested');
-    expect(lines.join('\n')).not.toMatch(/brand-new-key|GCDC_stored|aaa\.bbb\.ccc/);
-  });
-  test('a malformed key and a dead key are each logged with why', async () => {
-    const bad = await make({ connected: false });
-    await bad.controller.connect('not a key');
-    expect((await bad.controller.logLines()).some((l) => l.endsWith('connect: rejected, the pasted text is not shaped like a Garmin key'))).toBe(true);
-    const dead = await make({ connected: false, route: () => ({ status: 404, body: '{"error":"NotFoundException"}' }) });
-    const r = await dead.controller.connect('GCDC_deleted-key-123');
-    expect(r).toMatchObject({ ok: false, kind: 'auth' });
-    expect((await dead.controller.logLines()).some((l) => l.endsWith('connect: key check failed (auth http=404)'))).toBe(true);
-  });
-  test('disconnect is logged and clearLog empties the log', async () => {
-    const c = await make();
-    await c.controller.disconnect();
-    expect((await c.controller.logLines()).some((l) => l.endsWith('disconnect: key deleted from this device'))).toBe(true);
-    await c.controller.clearLog();
-    expect(await c.controller.logLines()).toEqual([]);
-  });
 });

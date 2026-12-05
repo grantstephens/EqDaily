@@ -31,9 +31,9 @@ Layered, dependencies pointing inward. Only `App.tsx` imports from `src/screens`
 |---|---|
 | `src/domain` | Pure logic, no React/Expo: dates, the question model and validation (`question.ts`), lock rules, answer normalisation (`planAnswerWrite`), option ranking, time maths, stepping, statistics (`stats.ts`), Patterns (`patterns.ts`, `patternStats.ts`), streaks and the weekly summary (`streaks.ts`, `weekly.ts`), starter templates and the setup-guide state machine (`guide.ts`), import planning, and the `Store` interface. Garmin metric catalogue, parsing, window planning, formatting and Insights series (`garmin*.ts`). Runs in plain Node Jest. |
 | `src/storage` | `SqliteStore` (Android, via the `SqlDatabase` seam: `expo-sqlite` on device, `node:sqlite` in tests) and `IndexedDbStore` (web), both held to one behavioural contract (`storeContract.ts`) run against each. |
-| `src/garmin` | Garmin HTTP client, one sync run, the sync-log writer (`log.ts`) and the controller (auto-sync trigger, connect/disconnect). No React; fetch, key store, prefs, log file, clock and timer are injected so tests use fakes (`fakes.ts`). |
+| `src/garmin` | Garmin HTTP client, one sync run and the controller (auto-sync trigger, connect/disconnect). No React; fetch, key store, prefs, clock and timer are injected so tests use fakes (`fakes.ts`). |
 | `src/csv` | `bundle.ts` zips `questions.csv` + `answers.csv`; `values.ts` encodes answer values; `format.ts` is the RFC 4180 reader/writer. |
-| `src/platform` | Per-target shims chosen by Metro's extension: file pick/save (bytes and plain text), dialogs, app foreground/background, theme preference, onboarding flag, opt-in analytics (`umamiPayload.ts` is the pure part). Garmin key, prefs and sync-log file (`garminAccess.*`, `garminPrefs.*`, `garminLog.*`). |
+| `src/platform` | Per-target shims chosen by Metro's extension: file pick/save (bytes), dialogs, app foreground/background, theme preference, onboarding flag, opt-in analytics (`umamiPayload.ts` is the pure part). Garmin key and prefs (`garminAccess.*`, `garminPrefs.*`). |
 | `src/components` | `inputs/` (one component per question type + `AnswerInput` dispatcher), `charts/` (`chartGeometry.ts` and `heatmapGeometry.ts` are pure and unit-tested; `Heatmap` is the calendar view), `insights/`. |
 | `src/screens` | Today, Insights, Settings, QuestionEditor/Form, SetupGuide (first-launch stepper over `domain/guide.ts`). |
 | `src/testing/harness.tsx` | A real `SqliteStore` on in-memory SQLite plus providers, for screen tests. |
@@ -73,11 +73,6 @@ Layered, dependencies pointing inward. Only `App.tsx` imports from `src/screens`
   the four injectable ones. Verify a real build with `aapt dump permissions <apk>`
   (`tools/verify-release-apk.sh` asserts exactly INTERNET).
 - **Garmin data is separate.** It lives in `garmin_day`/`garmin_group`, never in `answer`; it never auto-fills an answer; it is not exported; Patterns/Insights read only `complete` rows.
-- **The Garmin sync log holds shapes, never values.** `src/domain/garminLog.ts` builds every line: request path (dates only), HTTP status,
-  timing, and the field names/counts of a reply, plus redacted error text (keys, JWTs and ids are stripped). Never the key, a token,
-  a header or a value from a Garmin response. It is one capped text file (`garmin-log.txt`, newest 400 lines) in app storage, not in
-  SQLite, not in backups, never uploaded; the user can view, share (a plain-text file via the share sheet) or clear it in Settings → Garmin.
-  Logging must never break a sync: `createGarminLogger` swallows sink errors.
 
 ### Testing gotchas
 
