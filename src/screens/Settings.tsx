@@ -83,8 +83,9 @@ export function SettingsScreen() {
         return;
       }
       bump();
+      const garminNote = r.garminAdded + r.garminSkipped === 0 ? '' : ` Garmin data: ${plural(r.garminAdded, 'reading')} added, ${r.garminSkipped} skipped.`;
       await notify('Import complete',
-        `Added ${plural(r.answersAdded, 'answer')} and ${plural(r.questionsAdded, 'question')}, skipped ${r.answersSkipped}.`);
+        `Added ${plural(r.answersAdded, 'answer')} and ${plural(r.questionsAdded, 'question')}, skipped ${r.answersSkipped}.${garminNote}`);
     } catch (e) {
       await notify('Import failed', message(e));
     } finally {
@@ -113,7 +114,7 @@ export function SettingsScreen() {
       <Text>Everything stays on this device unless you switch on Garmin sync or usage sharing. Uninstalling the app deletes it, so export a backup first.</Text>
       <Button {...touchButton} testID="export-button" mode="contained-tonal" disabled={busy} onPress={doExport}>Export backup (.zip)</Button>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Text>Overwrite existing answers</Text>
+        <Text>Overwrite existing answers and Garmin data</Text>
         <Switch testID="overwrite-switch" value={overwrite} onValueChange={setOverwrite} />
       </View>
       <Button {...touchButton} testID="import-button" mode="contained-tonal" disabled={busy} onPress={doImport}>Import backup</Button>

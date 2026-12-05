@@ -19,7 +19,7 @@ const DISCLOSURE =
   'Garmin sync is optional and off until you connect. When connected, EqDaily asks Garmin ' +
   '(personal.connectapi.garmin.com) for the wellness numbers you switch on below, using your personal key. It ' +
   'sends only that key and the dates it wants — never your questions or answers. Garmin data is stored only on ' +
-  'this device and is not included in backups. Disconnect any time.';
+  'this device, and is part of the backups you export. Disconnect any time.';
 
 /** The whole Settings → Garmin section: connect, replace key, metric switches, sync now, disconnect. */
 export function GarminSection() {
@@ -165,7 +165,7 @@ export function GarminSection() {
           <Button {...touchButton} testID="garmin-replace-key" mode="outlined" onPress={() => setKeyOpen(true)}>Replace key</Button>
           <Button {...touchButton} testID="garmin-disconnect" mode="outlined" onPress={disconnect}>Disconnect</Button>
           {days !== null && <Text testID="garmin-days">{`Garmin data on this device: ${plural(days, 'day')}`}</Text>}
-          <Text variant="bodySmall">Garmin data is not included in backups; it is re-fetched from Garmin (last 30 days).</Text>
+          <Text variant="bodySmall">Garmin data is part of the backups you export, so a restore brings it back; the next sync tops up the last 30 days.</Text>
         </>
       )}
     </>

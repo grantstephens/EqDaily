@@ -104,11 +104,109 @@ describe('malformed input aborts with nothing written', () => {
   });
 });
 
-test('Garmin data never goes into the export: the bundle is exactly questions.csv + answers.csv', async () => {
-  const s = await seeded();
-  await s.applyGarminFetch({ group: 'steps', through: '2026-12-03', rows: [{ date: '2026-10-01', metric: 'steps', value: 123456, complete: true }] });
-  const zip = unzipSync(await exportBundle(s));
-  expect(Object.keys(zip).sort()).toEqual(['answers.csv', 'questions.csv']);
-  const text = strFromU8(zip['answers.csv']!) + strFromU8(zip['questions.csv']!);
-  expect(text).not.toMatch(/steps|123456|garmin/i);
+describe('Garmin data in the backup', () => {
+  const readings = [
+    { date: '2026-10-02', metric: 'weight_kg', value: 72.43, complete: true },
+    { date: '2026-10-01', metric: 'steps', value: 123456, complete: true },
+    { date: '2026-10-02', metric: 'steps', value: 2100, complete: false },
+    { date: '2026-10-01', metric: 'resting_hr', value: 51, complete: true },
+  ] as const;
+  const withGarmin = async () => {
+    const s = await seeded();
+    await s.applyGarminFetch({ group: 'steps', through: '2026-10-02', rows: [...readings] });
+    return s;
+  };
+  const names = (b: Uint8Array) => Object.keys(unzipSync(b)).sort();
+  const all = (s: Store) => s.garminBetween('2000-01-01', '2100-01-01').then((rs) => rs.map(({ fetched: _f, ...r }) => r));
+
+  test('export adds garmin.csv, ordered by date then metric, with each reading\'s finished flag', async () => {
+    const zip = unzipSync(await exportBundle(await withGarmin()));
+    expect(Object.keys(zip).sort()).toEqual(['answers.csv', 'garmin.csv', 'questions.csv']);
+    expect(strFromU8(zip['garmin.csv']!)).toBe(
+      'date,metric,value,complete\n2026-10-01,resting_hr,51,1\n2026-10-01,steps,123456,1\n2026-10-02,steps,2100,0\n2026-10-02,weight_kg,72.43,1\n',
+    );
+  });
+  test('with no Garmin data there is no garmin.csv: the backup is exactly what it was before Garmin sync existed', async () => {
+    expect(names(await exportBundle(await seeded()))).toEqual(['answers.csv', 'questions.csv']);
+  });
+  test('export → import into an empty store → export is byte-identical, readings and their flags intact', async () => {
+    const first = await exportBundle(await withGarmin());
+    const b = await open();
+    const r = await importBundle(b, first, false);
+    expect(r).toMatchObject({ errors: [], answersAdded: 5, garminAdded: 4, garminSkipped: 0 });
+    expect(await all(b)).toEqual([
+      { date: '2026-10-01', metric: 'resting_hr', value: 51, complete: true },
+      { date: '2026-10-01', metric: 'steps', value: 123456, complete: true },
+      { date: '2026-10-02', metric: 'steps', value: 2100, complete: false },
+      { date: '2026-10-02', metric: 'weight_kg', value: 72.43, complete: true },
+    ]);
+    const second = unzipSync(await exportBundle(b));
+    for (const [name, bytes] of Object.entries(unzipSync(first))) expect(strFromU8(second[name]!)).toBe(strFromU8(bytes));
+  });
+  test('sync bookkeeping is not restored, so the next sync back-fills instead of trusting a stale watermark', async () => {
+    const b = await open();
+    await importBundle(b, await exportBundle(await withGarmin()), false);
+    expect((await b.garminSyncState()).fetchedThrough).toEqual({});
+  });
+  test('a backup from before Garmin sync existed (no garmin.csv) still imports, with no Garmin counts', async () => {
+    const r = await importBundle(await open(), await exportBundle(await seeded()), false);
+    expect(r).toMatchObject({ errors: [], questionsAdded: 4, garminAdded: 0, garminSkipped: 0 });
+  });
+  test('existing readings are kept unless Overwrite; Overwrite replaces the value but never un-finishes a finished day', async () => {
+    const backup = await exportBundle(await withGarmin());
+    const target = await open();
+    await target.applyGarminFetch({ group: 'steps', through: '2026-10-02', rows: [
+      { date: '2026-10-01', metric: 'steps', value: 999, complete: true }, { date: '2026-10-02', metric: 'steps', value: 5000, complete: true },
+    ] });
+    expect(await importBundle(target, backup, false)).toMatchObject({ errors: [], garminAdded: 2, garminSkipped: 2 });
+    expect((await all(target)).filter((r) => r.metric === 'steps').map((r) => r.value)).toEqual([999, 5000]);
+    expect(await importBundle(target, backup, true)).toMatchObject({ errors: [], garminAdded: 4, garminSkipped: 0 });
+    const steps = (await all(target)).filter((r) => r.metric === 'steps');
+    expect(steps.map((r) => r.value)).toEqual([123456, 2100]);
+    expect(steps[1]!.complete).toBe(true); // the backup's partial 2 Oct row did not un-finish the stored one
+  });
+  test('a repeated (date, metric) in garmin.csv: the last row wins', async () => {
+    const base = await exportBundle(await seeded());
+    const bundle = zipSync({ ...unzipSync(base), 'garmin.csv': strToU8('date,metric,value,complete\n2026-10-01,steps,1,1\n2026-10-01,steps,2,1\n') });
+    const b = await open();
+    expect(await importBundle(b, bundle, false)).toMatchObject({ errors: [], garminAdded: 1 });
+    expect((await all(b)).map((r) => r.value)).toEqual([2]);
+  });
+
+  describe('a bad garmin.csv blocks the whole import and writes nothing', () => {
+    const bundleWith = async (garmin: string) => zipSync({ ...unzipSync(await exportBundle(await seeded())), 'garmin.csv': strToU8(garmin) });
+    const GH = 'date,metric,value,complete\n';
+    const untouched = async (b: Store) => {
+      expect(await b.listQuestions({ includeArchived: true })).toEqual([]);
+      expect(await all(b)).toEqual([]);
+    };
+
+    test('every bad row is reported with its row number, and the good answers beside it are not imported either', async () => {
+      const b = await open();
+      const r = await importBundle(b, await bundleWith(
+        `${GH}2026-13-01,steps,1,1\n2026-10-01,floors_climbed,2,1\n2026-10-01,steps,lots,1\n2026-10-01,steps,,1\n2026-10-01,steps,3,yes\n2026-10-02,steps,4,1\n`,
+      ), false);
+      expect(r.errors.map(formatRowError)).toEqual([
+        'garmin.csv row 2: invalid date "2026-13-01"',
+        'garmin.csv row 3: unknown metric "floors_climbed"',
+        'garmin.csv row 4: cannot read "lots" as a number',
+        'garmin.csv row 5: cannot read "" as a number',
+        'garmin.csv row 6: complete must be 1 or 0, not "yes"',
+      ]);
+      expect(r).toMatchObject({ questionsAdded: 0, answersAdded: 0, garminAdded: 0 });
+      await untouched(b);
+    });
+    test('a wrong header is reported, not guessed at', async () => {
+      const b = await open();
+      const r = await importBundle(b, await bundleWith('day,metric,value,complete\n2026-10-01,steps,1,1\n'), false);
+      expect(r.errors.map(formatRowError)).toEqual(expect.arrayContaining(['garmin.csv row 1: unknown column "day"', 'garmin.csv row 1: missing column "date"']));
+      await untouched(b);
+    });
+    test('an empty garmin.csv file is an error, but a header-only one is simply no readings', async () => {
+      const b = await open();
+      expect((await importBundle(b, await bundleWith(''), false)).errors.map(formatRowError)).toEqual(['garmin.csv row 1: file is empty']);
+      await untouched(b);
+      expect(await importBundle(b, await bundleWith(GH), false)).toMatchObject({ errors: [], garminAdded: 0 });
+    });
+  });
 });

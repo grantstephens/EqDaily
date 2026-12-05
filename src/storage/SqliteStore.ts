@@ -215,7 +215,7 @@ export class SqliteStore implements Store {
     return this.tx(async () => {
       const keyToId = new Map<string, number>();
       for (const n of plan.newQuestions) keyToId.set(n.key, (await this.insertQuestion(n.question, n.archivedAt)).id);
-      const counts: ImportCounts = { questionsAdded: plan.newQuestions.length, answersAdded: 0, answersSkipped: 0 };
+      const counts: ImportCounts = { questionsAdded: plan.newQuestions.length, answersAdded: 0, answersSkipped: 0, garminAdded: 0, garminSkipped: 0 };
       for (const a of plan.answers) {
         const id = 'id' in a.ref ? a.ref.id : keyToId.get(a.ref.key);
         if (id === undefined) throw new Error(`import refers to an unknown question "${'key' in a.ref ? a.ref.key : ''}"`);
@@ -224,6 +224,20 @@ export class SqliteStore implements Store {
         if (exists && !overwrite) { counts.answersSkipped++; continue; }
         await this.writeAnswer(q, a.date, a.value, a.updated);
         counts.answersAdded++;
+      }
+      // Garmin readings ride in the same transaction, so a failure anywhere leaves answers and readings untouched.
+      // A finished reading is never un-finished by an incoming partial one, as in applyGarminFetch.
+      const fetched = this.stamp();
+      for (const g of plan.garmin) {
+        const exists = (await this.db.all('SELECT 1 FROM garmin_day WHERE date = ? AND metric = ?', [g.date, g.metric])).length > 0;
+        if (exists && !overwrite) { counts.garminSkipped++; continue; }
+        await this.db.run(
+          'INSERT INTO garmin_day (date, metric, value, complete, fetched) VALUES (?, ?, ?, ?, ?) ' +
+          'ON CONFLICT(date, metric) DO UPDATE SET value = excluded.value, ' +
+          'complete = MAX(garmin_day.complete, excluded.complete), fetched = excluded.fetched',
+          [g.date, g.metric, g.value, g.complete ? 1 : 0, fetched],
+        );
+        counts.garminAdded++;
       }
       return counts;
     });

@@ -27,7 +27,7 @@ export function planImport(
   const specs = new Map<string, NewQuestion>();
   for (const e of existing) { byKey.set(questionKey(e), { id: e.id }); specs.set(questionKey(e), e); }
 
-  const plan: ImportPlan = { newQuestions: [], answers: [] };
+  const plan: ImportPlan = { newQuestions: [], answers: [], garmin: [] };
   let n = 0;
   for (const q of questions) {
     const k = questionKey(q);

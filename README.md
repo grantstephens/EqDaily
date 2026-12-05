@@ -54,7 +54,7 @@ On Android the database lives in the app's private storage, so **uninstalling th
 deletes your answers**. On the web it lives in the browser's IndexedDB, so clearing site
 data deletes it. Export a backup from Settings before either.
 
-Export produces `eqdaily-YYYY-MM-DD.zip` containing two CSV files:
+Export produces `eqdaily-YYYY-MM-DD.zip` containing two CSV files, plus a third if you use Garmin sync:
 
 `questions.csv`
 ```csv
@@ -68,19 +68,28 @@ date,question,type,value,updated
 2026-10-05,Mood,scale,7,2026-10-05T18:42:00Z
 ```
 
+`garmin.csv` (only when the device holds Garmin readings)
+```csv
+date,metric,value,complete
+2026-10-05,sleep_min,432,1
+```
+
 `value` is a number for sliders/numbers, `true`/`false` for yes/no, the text as typed for
 text/choice/time (`HH:MM`), and options joined with `|` for checkboxes (empty = "none
 today"). Import matches questions by label + type, creates any that are missing, skips
 days you already answered unless **Overwrite** is on, and is all-or-nothing: the whole
 file is validated first and any problem is reported as `answers.csv row 14: …` with
-nothing changed.
+nothing changed. `garmin.csv` is optional, so backups made before Garmin sync existed still import; when
+present it is validated and restored in the same all-or-nothing step, under the same Overwrite switch. A restore
+brings your Garmin history back, and the next sync tops up the last 30 days. The web build cannot store Garmin
+data, so it skips those rows and says how many. Your Garmin key is never in the backup.
 
 ## Privacy
 
 Your questions and answers never leave the device. There are two optional exceptions, both **off by default**:
 
 - **Anonymous usage** (Settings → Privacy → "Share anonymous usage"): EqDaily sends the name of the screen you opened (Today, Insights or Settings) and whether you're on web or Android to a self-hosted [Umami](https://umami.is) counter. No identifiers, no answers, no dates.
-- **Garmin sync** (Android only; Settings → Garmin): if you paste your own Garmin Personal API key, EqDaily asks Garmin (`personal.connectapi.garmin.com`) for the wellness numbers you switch on — sleep, resting heart rate, HRV, steps, stress, Body Battery, SpO2, weight and hydration — and shows them on Today and in Insights. It sends only your key and the dates it wants, never your questions or answers. The key is kept in Android's encrypted secure storage, Garmin data stays on the device and is not part of the CSV backup, and you can disconnect at any time (keeping or deleting the stored Garmin data).
+- **Garmin sync** (Android only; Settings → Garmin): if you paste your own Garmin Personal API key, EqDaily asks Garmin (`personal.connectapi.garmin.com`) for the wellness numbers you switch on — sleep, resting heart rate, HRV, steps, stress, Body Battery, SpO2, weight and hydration — and shows them on Today and in Insights. It sends only your key and the dates it wants, never your questions or answers. The key is kept in Android's encrypted secure storage; the Garmin numbers stay on the device and are included in the backups you export (so treat a backup as health data), and you can disconnect at any time (keeping or deleting the stored Garmin data).
 
 This is why the Android build declares the `INTERNET` permission, and the only thing it is used for.
 

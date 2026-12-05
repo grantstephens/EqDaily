@@ -17,13 +17,16 @@ export interface OptionUsage { option: string; count: number; lastUsed: string }
 
 /**
  * ImportPlan is a fully-resolved import: which questions to create (keyed so
- * answers can refer to them before they have ids) and which answers to write.
+ * answers can refer to them before they have ids), which answers to write, and which Garmin readings to
+ * restore (empty when the backup has none, or comes from before Garmin sync existed).
  */
 export interface ImportPlan {
   newQuestions: { key: string; question: NewQuestion; archivedAt: string | null }[];
   answers: { date: JournalDate; ref: { id: number } | { key: string }; value: AnswerValue; updated: string }[];
+  garmin: GarminRow[];
 }
-export interface ImportCounts { questionsAdded: number; answersAdded: number; answersSkipped: number }
+/** garminAdded/garminSkipped count Garmin readings; the web build stores none, so there they are all skipped. */
+export interface ImportCounts { questionsAdded: number; answersAdded: number; answersSkipped: number; garminAdded: number; garminSkipped: number }
 
 /**
  * Store persists questions and their per-day answers.

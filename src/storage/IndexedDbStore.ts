@@ -220,7 +220,8 @@ export class IndexedDbStore implements Store {
     return this.run([Q, A, U], 'readwrite', async (tx) => {
       const keyToId = new Map<string, number>();
       for (const n of plan.newQuestions) keyToId.set(n.key, (await this.insertQuestion(tx, n.question, n.archivedAt)).id);
-      const counts: ImportCounts = { questionsAdded: plan.newQuestions.length, answersAdded: 0, answersSkipped: 0 };
+      // The web build has no Garmin storage (see garminBetween): readings in a backup made on Android are skipped, and counted.
+      const counts: ImportCounts = { questionsAdded: plan.newQuestions.length, answersAdded: 0, answersSkipped: 0, garminAdded: 0, garminSkipped: plan.garmin.length };
       for (const a of plan.answers) {
         const id = 'id' in a.ref ? a.ref.id : keyToId.get(a.ref.key);
         if (id === undefined) throw new Error(`import refers to an unknown question "${'key' in a.ref ? a.ref.key : ''}"`);

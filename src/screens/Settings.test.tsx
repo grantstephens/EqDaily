@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
-import { strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
 import { exportBundle, importBundle } from '../csv/bundle';
 import { TOKEN_PATH } from '../garmin/client';
@@ -261,14 +261,37 @@ describe('Garmin', () => {
     expect(await h.store.garminDayCount()).toBe(1);
   });
 
-  test('Garmin data stays out of the backup', async () => {
+  test('Garmin data goes into the backup as garmin.csv, and the key never does', async () => {
     const h = await openG();
     const q = await h.store.addQuestion({ label: 'Mood', type: 'scale', config: { min: 0, max: 10 }, hideFromInsights: false });
     await h.store.setAnswer('2026-10-04', q.id, 4);
     await seedRows(h);
     await fireEvent.press(await screen.findByTestId('export-button'));
     await waitFor(() => expect(files.saveBundle).toHaveBeenCalled());
-    const bytes = files.saveBundle.mock.calls[0]![1] as Uint8Array;
-    expect(Object.keys(unzipSync(bytes)).sort()).toEqual(['answers.csv', 'questions.csv']);
+    const zip = unzipSync(files.saveBundle.mock.calls[0]![1] as Uint8Array);
+    expect(Object.keys(zip).sort()).toEqual(['answers.csv', 'garmin.csv', 'questions.csv']);
+    expect(strFromU8(zip['garmin.csv']!)).toBe('date,metric,value,complete\n2026-10-04,steps,9000,1\n');
+    expect(Object.values(zip).map((b) => strFromU8(b)).join('')).not.toContain('GCDC_test');
+  });
+
+  test('importing a backup restores its Garmin data, and the summary says how much', async () => {
+    const h = await openG();
+    await seedRows(h);
+    const bytes = await exportBundle(h.store);
+    await h.store.wipeGarminData();
+    expect(await h.store.garminDayCount()).toBe(0);
+    files.pickBundle.mockResolvedValue({ name: 'eqdaily.zip', bytes });
+    await fireEvent.press(await screen.findByTestId('import-button'));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('Import complete', expect.stringContaining('Garmin data: 1 reading added, 0 skipped.')));
+    expect(await h.store.garminDayCount()).toBe(1);
+  });
+
+  test('importing a backup with no Garmin data says nothing about Garmin', async () => {
+    const h = await openG();
+    const q = await h.store.addQuestion({ label: 'Mood', type: 'scale', config: { min: 0, max: 10 }, hideFromInsights: false });
+    await h.store.setAnswer('2026-10-04', q.id, 4);
+    files.pickBundle.mockResolvedValue({ name: 'eqdaily.zip', bytes: await exportBundle(h.store) });
+    await fireEvent.press(await screen.findByTestId('import-button'));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('Import complete', expect.not.stringContaining('Garmin')));
   });
 });

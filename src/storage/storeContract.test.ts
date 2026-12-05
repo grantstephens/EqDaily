@@ -20,3 +20,15 @@ test('IndexedDbStore cannot hold Garmin data: the write rejects instead of silen
   await expect(store.applyGarminFetch({ group: 'steps', through: '2026-12-03', rows: [] })).rejects.toThrow(/not available in the browser/);
   await store.close();
 });
+
+test('IndexedDbStore skips Garmin readings in an import (a backup made on Android) and says how many', async () => {
+  const store = await IndexedDbStore.open(`eqdaily-test-${dbCounter++}`);
+  const garmin = [
+    { date: '2026-10-01', metric: 'steps' as const, value: 9000, complete: true },
+    { date: '2026-10-02', metric: 'steps' as const, value: 1, complete: true },
+  ];
+  const r = await store.applyImport({ newQuestions: [], answers: [], garmin }, true);
+  expect(r).toMatchObject({ garminAdded: 0, garminSkipped: 2 });
+  expect(await store.garminBetween('2000-01-01', '2100-01-01')).toEqual([]);
+  await store.close();
+});

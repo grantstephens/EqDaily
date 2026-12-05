@@ -32,7 +32,7 @@ Layered, dependencies pointing inward. Only `App.tsx` imports from `src/screens`
 | `src/domain` | Pure logic, no React/Expo: dates, the question model and validation (`question.ts`), lock rules, answer normalisation (`planAnswerWrite`), option ranking, time maths, stepping, statistics (`stats.ts`), Patterns (`patterns.ts`, `patternStats.ts`), streaks and the weekly summary (`streaks.ts`, `weekly.ts`), starter templates and the setup-guide state machine (`guide.ts`), import planning, and the `Store` interface. Garmin metric catalogue, parsing, window planning, formatting and Insights series (`garmin*.ts`). Runs in plain Node Jest. |
 | `src/storage` | `SqliteStore` (Android, via the `SqlDatabase` seam: `expo-sqlite` on device, `node:sqlite` in tests) and `IndexedDbStore` (web), both held to one behavioural contract (`storeContract.ts`) run against each. |
 | `src/garmin` | Garmin HTTP client, one sync run and the controller (auto-sync trigger, connect/disconnect). No React; fetch, key store, prefs, clock and timer are injected so tests use fakes (`fakes.ts`). |
-| `src/csv` | `bundle.ts` zips `questions.csv` + `answers.csv`; `values.ts` encodes answer values; `format.ts` is the RFC 4180 reader/writer. |
+| `src/csv` | `bundle.ts` zips `questions.csv` + `answers.csv` (+ `garmin.csv` when Garmin readings exist); `values.ts` encodes answer values; `format.ts` is the RFC 4180 reader/writer. |
 | `src/platform` | Per-target shims chosen by Metro's extension: file pick/save (bytes), dialogs, app foreground/background, theme preference, onboarding flag, opt-in analytics (`umamiPayload.ts` is the pure part). Garmin key and prefs (`garminAccess.*`, `garminPrefs.*`). |
 | `src/components` | `inputs/` (one component per question type + `AnswerInput` dispatcher), `charts/` (`chartGeometry.ts` and `heatmapGeometry.ts` are pure and unit-tested; `Heatmap` is the calendar view), `insights/`. |
 | `src/screens` | Today, Insights, Settings, QuestionEditor/Form, SetupGuide (first-launch stepper over `domain/guide.ts`). |
@@ -67,12 +67,16 @@ Layered, dependencies pointing inward. Only `App.tsx` imports from `src/screens`
   `src/garmin/*` talks to `personal.connectapi.garmin.com` only after the user pastes their own Personal API
   key in Settings; it sends the key (token call), the 24 h JWT and date ranges, and nothing from the user's
   answers or questions. The key lives only in `expo-secure-store` (`src/platform/garminAccess.native.ts`) — never
-  SQLite, CSV, logs or `garmin-settings.json`. Garmin rows are never exported. `INTERNET` is still the one
+  SQLite, CSV, logs or `garmin-settings.json`. Garmin readings are exported in `garmin.csv`; the key never is. `INTERNET` is still the one
   declared permission; `android.permission.USE_BIOMETRIC` and `USE_FINGERPRINT` (pulled in by
   `expo-secure-store`'s `androidx.biometric` dependency, unused) are in `android.blockedPermissions` along with
   the four injectable ones. Verify a real build with `aapt dump permissions <apk>`
   (`tools/verify-release-apk.sh` asserts exactly INTERNET).
-- **Garmin data is separate.** It lives in `garmin_day`/`garmin_group`, never in `answer`; it never auto-fills an answer; it is not exported; Patterns/Insights read only `complete` rows.
+- **Garmin data is separate.** It lives in `garmin_day`/`garmin_group`, never in `answer`; it never auto-fills an answer; Patterns/Insights read only `complete` rows.
+- **Garmin readings are in the backup, as an optional `garmin.csv`.** Export writes it only when readings exist (so a non-Garmin backup is unchanged) and
+  never exports sync bookkeeping (`garmin_group` watermarks): after a restore the next sync re-fetches 30 days. Import validates it with the other
+  files (a bad row blocks the whole import), restores it inside the same `applyImport` transaction under the same Overwrite switch, and treats a missing
+  file as "no Garmin data" so older backups still import. The web store cannot hold Garmin rows: it skips and counts them. Older app versions ignore the file.
 
 ### Testing gotchas
 
