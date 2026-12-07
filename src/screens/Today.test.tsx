@@ -243,25 +243,33 @@ describe('Garmin', () => {
     await screen.findByText('Exercise');
     expect(screen.queryByTestId('garmin-card')).toBeNull();
   });
-  test('answering the last question of today schedules a sync that runs when the timer fires', async () => {
+  test('answering your first question today schedules a sync, even with the other questions left unanswered', async () => {
     const h = await openG({}, async (x) => { await x.store.addQuestion(yes); await x.store.addQuestion(mood); });
-    await fireEvent.press(await screen.findByTestId('yesno-yes'));
-    expect(h.sched.pending()).toBeNull();
-    await fireEvent.press(screen.getByTestId('scale-plus'));
+    await screen.findByTestId('yesno-yes');
+    expect(h.sched.pending()).toBeNull(); // opening the screen alone starts nothing
+    await fireEvent.press(screen.getByTestId('yesno-yes'));
     await waitFor(() => expect(h.sched.pending()).not.toBeNull());
     expect(h.sched.pending()!.ms).toBe(5000);
     await act(async () => { h.sched.fire(); });
     await waitFor(() => expect(h.calls.length).toBeGreaterThan(0));
   });
-  test('skipping a question after completing the day cancels the pending sync', async () => {
+  test('answering more questions while one is pending does not schedule another', async () => {
     const h = await openG({}, async (x) => { await x.store.addQuestion(yes); await x.store.addQuestion(mood); });
     await fireEvent.press(await screen.findByTestId('yesno-yes'));
-    await fireEvent.press(screen.getByTestId('scale-plus'));
     await waitFor(() => expect(h.sched.pending()).not.toBeNull());
-    await fireEvent.press(await screen.findByTestId('scale-skip'));
+    const pending = h.sched.pending();
+    await fireEvent.press(screen.getByTestId('scale-plus'));
+    await waitFor(async () => expect(await h.store.getAnswers('2026-10-05')).toHaveLength(2));
+    expect(h.sched.pending()).toBe(pending);
+  });
+  test('clearing your only answer cancels the pending sync', async () => {
+    const h = await openG({}, async (x) => { await x.store.addQuestion(yes); await x.store.addQuestion(mood); });
+    await fireEvent.press(await screen.findByTestId('yesno-yes'));
+    await waitFor(() => expect(h.sched.pending()).not.toBeNull());
+    await fireEvent.press(await screen.findByTestId('yesno-skip'));
     await waitFor(() => expect(h.sched.pending()).toBeNull());
   });
-  test("answering a past day's last question schedules nothing", async () => {
+  test('answering a past day schedules nothing', async () => {
     const h = await openG({}, async (x) => { await x.store.addQuestion(yes); await x.store.addQuestion(mood); });
     await fireEvent.press(await screen.findByTestId('date-prev'));
     await screen.findByText('Sun 4 Oct 2026');

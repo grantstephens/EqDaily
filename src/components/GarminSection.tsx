@@ -145,9 +145,9 @@ export function GarminSection() {
           <Text testID="garmin-status">{status}</Text>
           {snapshot.lastFailure !== null && !s.needsKey && <Text testID="garmin-failure">{describeFailure(snapshot.lastFailure)}</Text>}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text style={{ flex: 1 }}>Auto-sync when I finish today's questions</Text>
+            <Text style={{ flex: 1 }}>Auto-sync when I start answering today's questions</Text>
             <Switch
-              testID="garmin-autosync" accessibilityLabel="Auto-sync when I finish today's questions"
+              testID="garmin-autosync" accessibilityLabel="Auto-sync when I start answering today's questions"
               value={s.autoSync} onValueChange={setAutoSync}
             />
           </View>

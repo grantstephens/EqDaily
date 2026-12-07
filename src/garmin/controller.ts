@@ -170,7 +170,8 @@ export function createGarminController(deps: GarminControllerDeps): GarminContro
     },
 
     dayProgress(p) {
-      if (p.date === p.todayDate && !p.nowComplete) { cancelTimer(); return; }
+      // Cleared every answer for today: nothing to sync for yet, and a pending sync is dropped.
+      if (p.date === p.todayDate && p.answered === 0) { cancelTimer(); return; }
       if (timer !== null) return;
       const eligible = shouldAutoSync({
         ...p, connected: snap.connected, autoSync: snap.settings.autoSync,

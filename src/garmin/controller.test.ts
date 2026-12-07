@@ -45,7 +45,7 @@ async function make(opts: {
   return { controller, store, calls, sched, keyBox, prefsBox, saveFails, forget, dataUrls };
 }
 
-const edge = { date: TODAY, todayDate: TODAY, wasComplete: false, nowComplete: true };
+const first = { date: TODAY, todayDate: TODAY, answered: 1 };
 
 test('init reads key presence and saved prefs', async () => {
   const a = await make({ settings: { autoSync: false } });
@@ -56,16 +56,16 @@ test('init reads key presence and saved prefs', async () => {
 
 test('a past-day save never touches the network, nor schedules anything', async () => {
   const h = await make();
-  h.controller.dayProgress({ date: '2026-12-02', todayDate: TODAY, wasComplete: false, nowComplete: true });
+  h.controller.dayProgress({ date: '2026-12-02', todayDate: TODAY, answered: 3 });
   expect(h.sched.pending()).toBeNull();
   h.sched.fire();
   await new Promise((r) => setImmediate(r));
   expect(h.calls).toHaveLength(0);
 });
 
-test('the completion edge schedules one sync after the delay, which runs and records the day', async () => {
+test('your first answer today schedules one sync after the delay, which runs and records the day', async () => {
   const h = await make();
-  h.controller.dayProgress(edge);
+  h.controller.dayProgress(first);
   expect(h.sched.pending()!.ms).toBe(AUTO_SYNC_DELAY_MS);
   expect(h.calls).toHaveLength(0);
   h.sched.fire();
@@ -75,41 +75,50 @@ test('the completion edge schedules one sync after the delay, which runs and rec
   expect(s.settings.lastAutoDate).toBe(TODAY);
   expect(s.settings.lastOkAt).not.toBeNull();
   expect(s.dataVersion).toBeGreaterThan(0);
-  // A second completion the same day does not schedule again.
-  h.controller.dayProgress(edge);
+  // Answering more the same day does not schedule again.
+  h.controller.dayProgress({ ...first, answered: 2 });
   expect(h.sched.pending()).toBeNull();
 });
 
-test('an already-complete day never schedules', async () => {
+test('answering several questions in a row keeps the one pending sync rather than scheduling more', async () => {
   const h = await make();
-  h.controller.dayProgress({ ...edge, wasComplete: true });
+  h.controller.dayProgress(first);
+  const pending = h.sched.pending();
+  h.controller.dayProgress({ ...first, answered: 2 });
+  h.controller.dayProgress({ ...first, answered: 3 });
+  expect(h.sched.pending()).toBe(pending);
+});
+
+test('a day with no answers never schedules', async () => {
+  const h = await make();
+  h.controller.dayProgress({ ...first, answered: 0 });
   expect(h.sched.pending()).toBeNull();
 });
 
-test('a failed auto-sync does not set lastAutoDate, and the next edge schedules again', async () => {
+test('a failed auto-sync does not set lastAutoDate, and your next answer schedules another try', async () => {
   const h = await make({ route: garminRoute({ steps: { status: 500 } }) });
-  h.controller.dayProgress(edge);
+  h.controller.dayProgress(first);
   h.sched.fire();
   await until(() => !h.controller.snapshot().syncing && h.controller.snapshot().dataVersion > 0);
   expect(h.controller.snapshot().lastFailure).toBe('server');
   expect(h.controller.snapshot().settings.lastAutoDate).toBeNull();
-  h.controller.dayProgress(edge);
+  h.controller.dayProgress({ ...first, answered: 2 });
   expect(h.sched.pending()).not.toBeNull();
 });
 
-test('clearing an answer inside the delay cancels it; a past-day save does not', async () => {
+test('clearing your only answer inside the delay cancels it; a past-day save does not', async () => {
   const h = await make();
-  h.controller.dayProgress(edge);
-  h.controller.dayProgress({ date: '2026-12-02', todayDate: TODAY, wasComplete: true, nowComplete: false });
+  h.controller.dayProgress(first);
+  h.controller.dayProgress({ date: '2026-12-02', todayDate: TODAY, answered: 0 });
   expect(h.sched.pending()).not.toBeNull();
-  h.controller.dayProgress({ date: TODAY, todayDate: TODAY, wasComplete: true, nowComplete: false });
+  h.controller.dayProgress({ date: TODAY, todayDate: TODAY, answered: 0 });
   expect(h.sched.pending()).toBeNull();
 });
 
 test('auto-sync stays off when the key was rejected, auto-sync is off, or nothing is connected', async () => {
   for (const o of [{ settings: { needsKey: true } }, { settings: { autoSync: false } }, { connected: false }]) {
     const h = await make(o);
-    h.controller.dayProgress(edge);
+    h.controller.dayProgress(first);
     expect(h.sched.pending()).toBeNull();
   }
 });
@@ -134,7 +143,7 @@ test('a rejected key aborts, is remembered across restarts, and silences auto-sy
   expect(h.controller.snapshot().settings.needsKey).toBe(true);
   expect(h.prefsBox.value.needsKey).toBe(true);
   expect(h.controller.snapshot().lastFailure).toBe('auth');
-  h.controller.dayProgress(edge);
+  h.controller.dayProgress(first);
   expect(h.sched.pending()).toBeNull();
 });
 

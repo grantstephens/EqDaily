@@ -16,7 +16,6 @@ import { GarminCard } from '../components/GarminCard';
 import { useGarmin } from '../GarminContext';
 import { todayLines } from '../domain/garminFormat';
 import type { GarminRow } from '../domain/garminMetrics';
-import { isDayComplete } from '../domain/garminTrigger';
 import { SetupGuide } from './SetupGuide';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -114,22 +113,19 @@ export function TodayScreen() {
     // Garmin cares only about the day on screen: a save for a day no longer shown (a text draft flushed
     // while navigating) never reaches the controller.
     const shown = dateRef.current === d;
-    let wasComplete = false;
-    let nowComplete = false;
+    let answered = 0;
     if (shown) {
-      const ids = questions.map((x) => x.id);
-      wasComplete = isDayComplete(ids, new Set(answersRef.current.keys()));
       const next = new Map(answersRef.current);
       if (value === null) next.delete(q.id);
       else next.set(q.id, value);
       answersRef.current = next;
       setAnswers(next);
-      nowComplete = isDayComplete(ids, new Set(next.keys()));
+      answered = questions.filter((x) => next.has(x.id)).length;
     }
     try {
       await store.setAnswer(d, q.id, value);
       answersChanged();
-      if (shown && controller) controller.dayProgress({ date: d, todayDate, wasComplete, nowComplete });
+      if (shown && controller) controller.dayProgress({ date: d, todayDate, answered });
       if (usesOptions(q)) {
         const options = await store.options(q.id);
         setUsage((u) => ({ ...u, [q.id]: options }));
