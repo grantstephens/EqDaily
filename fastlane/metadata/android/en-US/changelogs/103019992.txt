@@ -1,0 +1,1 @@
+Fix: Garmin auto-sync now starts when you begin answering today's questions, instead of only once every question was answered. Skipping a question used to stop it from ever running. If a sync fails, your next answer tries again.
