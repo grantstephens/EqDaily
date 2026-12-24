@@ -1,5 +1,5 @@
 // src/domain/patterns.ts
-import { addDays, type JournalDate } from './date';
+import type { JournalDate } from './date';
 import { cohensH, fisherP, mean, welch } from './patternStats';
 import type { Answer, Question } from './question';
 import type { GarminSeries } from './garminSeries';
@@ -187,20 +187,32 @@ export function findPatterns(
   const { binary, numeric } = buildSignals(questions, answers, dates, garmin);
   const candidates: Candidate[] = [];
   let run = 0;
-  // addDays parses and formats a string; do it once per day, not once per comparison.
-  const nextDay = new Map(dates.map((day) => [day, addDays(day, 1)] as const));
+  // Lay every series out by day index once: the comparisons below are then plain array reads,
+  // and "the following day" is the next index, because `dates` are consecutive.
+  const index = new Map(dates.map((day, i) => [day, i] as const));
+  const signals = binary.map((b) => {
+    const at = new Int8Array(dates.length).fill(-1); // -1: not answered
+    for (const [date, flag] of b.days) at[index.get(date)!] = flag ? 1 : 0;
+    return { ...b, at };
+  });
+  const series = numeric.map((n) => {
+    const at = new Float64Array(dates.length).fill(NaN);
+    for (const [date, v] of n.values) at[index.get(date)!] = v;
+    return { ...n, at };
+  });
 
-  for (const s of binary) {
-    for (const o of numeric) {
+  for (const s of signals) {
+    for (const o of series) {
       if (s.questionId === o.questionId) continue;
       // The watch's own metrics track each other by construction; comparing them finds nothing about the user.
       if (s.questionId < 0 && o.questionId < 0) continue;
       for (const lag of [0, 1] as const) {
         const on: number[] = [];
         const off: number[] = [];
-        for (const [date, flag] of s.days) {
-          const v = o.values.get(lag === 0 ? date : nextDay.get(date)!);
-          if (v === undefined) continue;
+        for (let i = 0; i + lag < dates.length; i++) {
+          const flag = s.at[i]!;
+          const v = o.at[i + lag]!;
+          if (flag < 0 || Number.isNaN(v)) continue;
           (flag ? on : off).push(v);
         }
         if (on.length < MIN_SIDE || off.length < MIN_SIDE || on.length + off.length < MIN_PAIRED) continue;
@@ -219,8 +231,8 @@ export function findPatterns(
     }
   }
   // Yes/no answers and picked options as outcomes: what goes with a headache?
-  const events = binary.filter((b) => b.derived === undefined);
-  for (const s of binary) {
+  const events = signals.filter((b) => b.derived === undefined);
+  for (const s of signals) {
     for (const o of events) {
       if (s.questionId === o.questionId) continue;
       for (const lag of [0, 1] as const) {
@@ -228,11 +240,12 @@ export function findPatterns(
         let onYes = 0;
         let off = 0;
         let offYes = 0;
-        for (const [date, flag] of s.days) {
-          const v = o.days.get(lag === 0 ? date : nextDay.get(date)!);
-          if (v === undefined) continue;
-          if (flag) { on++; if (v) onYes++; }
-          else { off++; if (v) offYes++; }
+        for (let i = 0; i + lag < dates.length; i++) {
+          const flag = s.at[i]!;
+          const v = o.at[i + lag]!;
+          if (flag < 0 || v < 0) continue;
+          if (flag) { on++; onYes += v; }
+          else { off++; offYes += v; }
         }
         const total = on + off;
         const yes = onYes + offYes;
