@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View } from 'react-native';
 import { Button, Text } from 'react-native-paper';
 import { touchButton } from '../touch';
@@ -17,13 +17,15 @@ export function ScaleInput({ question, value, onChange }: Props) {
   const { min, max } = question.config;
   const step = scaleStep(question.config);
   const opts = { min, max, step, start: scaleStart(question.config), decimals: 4 };
-  const readout = value === null ? '—' : String(Number(value.toFixed(2)));
+  const [drag, setDrag] = useState<number | null>(null);
+  const shown = drag ?? value;
+  const readout = shown === null ? '—' : String(Number(shown.toFixed(2)));
   return (
     <View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Button testID="scale-minus" accessibilityLabel="Decrease" compact mode="outlined" {...touchButton} onPress={() => onChange(stepValue(value, -1, opts))}>−</Button>
         <View style={{ flex: 1 }}>
-          <Slider testID="scale-slider" value={value} min={min} max={max} step={step} start={opts.start} onChange={onChange} />
+          <Slider testID="scale-slider" value={value} min={min} max={max} step={step} start={opts.start} onChange={onChange} onDrag={setDrag} />
         </View>
         <Button testID="scale-plus" accessibilityLabel="Increase" compact mode="outlined" {...touchButton} onPress={() => onChange(stepValue(value, 1, opts))}>+</Button>
       </View>
