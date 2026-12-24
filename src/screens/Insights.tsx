@@ -19,6 +19,7 @@ import { previousDates, rangeDates, summarize, type RangeChoice, type Summary } 
 import { notify } from '../platform/confirm';
 import { useToday } from '../useToday';
 import { useTracker } from '../TrackerContext';
+import { useFocusedValue } from '../useFocusedValue';
 
 interface CardData { question: Question; summary: Summary }
 
@@ -31,7 +32,9 @@ const RANGES: { value: string; label: string; spoken: string; choice: RangeChoic
 
 /** Insights: per-question graphs and summaries over a chosen window. */
 export function InsightsScreen() {
-  const { store, now, revision, answersVersion } = useTracker();
+  const tracker = useTracker();
+  const { store, now, revision } = tracker;
+  const answersVersion = useFocusedValue(tracker.answersVersion);
   const garmin = useGarmin();
   const controller = garmin?.controller ?? null;
   const gSnap = garmin?.snapshot ?? null;
