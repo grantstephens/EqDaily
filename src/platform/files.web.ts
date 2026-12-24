@@ -16,7 +16,8 @@ export function pickBundle(): Promise<PickedFile | null> {
         () => resolve(null),
       );
     };
-    // A browser gives no cancel event, so a dismissed picker never resolves.
+    // Without this a dismissed picker never resolves, and Settings stays busy.
+    input.oncancel = () => resolve(null);
     input.click();
   });
 }
