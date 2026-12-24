@@ -9,6 +9,7 @@ import { displayDate, today } from '../domain/date';
 import { notify } from '../platform/confirm';
 import { pickBundle, saveBundle } from '../platform/files';
 import { useTracker } from '../TrackerContext';
+import { useFocusedValue } from '../useFocusedValue';
 import { getAnalyticsEnabled, setAnalyticsEnabled } from '../platform/analytics';
 import { useTheme } from '../ThemeContext';
 import type { ThemeMode } from '../theme';
@@ -27,7 +28,9 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 interface Stats { questions: number; answers: number; since: string | null }
 
 export function SettingsScreen() {
-  const { store, now, revision, bump, answersVersion } = useTracker();
+  const tracker = useTracker();
+  const { store, now, revision, bump } = tracker;
+  const answersVersion = useFocusedValue(tracker.answersVersion);
   const { mode, setMode } = useTheme();
   const [editing, setEditing] = useState(false);
   const [overwrite, setOverwrite] = useState(false);
