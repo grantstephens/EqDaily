@@ -309,10 +309,13 @@ describe('findPatterns', () => {
 
 describe('findPatterns: states for data that can never be compared', () => {
   const d = span(60);
-  test('only yes/no questions, however long you log, is "incomparable" (not "keep logging")', () => {
+  test('a single yes/no question, however long you log, is "incomparable" (not "keep logging")', () => {
+    expect(findPatterns([ex], d.map((day, i) => a(ex, day, i % 3 === 0)), d).status).toBe('incomparable');
+  });
+  test('two unrelated yes/no questions are compared and report "none"', () => {
     const ex2 = { ...ex, id: 8, label: 'Read' };
     const answers = d.flatMap((day, i) => [a(ex, day, i % 3 === 0), a(ex2, day, i % 2 === 0)]);
-    expect(findPatterns([ex, ex2], answers, d).status).toBe('incomparable');
+    expect(findPatterns([ex, ex2], answers, d).status).toBe('none');
   });
   test('a single slider on its own is "incomparable"', () => {
     expect(findPatterns([mood], d.map((day, i) => a(mood, day, i % 10)), d).status).toBe('incomparable');
@@ -496,4 +499,37 @@ test('describePattern uses the outcome decimals; questions keep one decimal', ()
   expect(describePattern({ ...base2, outcome: { questionId: -9, label: 'Steps (Garmin)', type: 'number', decimals: 0 } }))
     .toBe('On days Exercise was Yes, Steps (Garmin) averages 9123 vs 6000 when it was No (31 days).');
   expect(describePattern({ ...base2, outcome: { questionId: 1, label: 'Mood', type: 'scale' } })).toContain('averages 9123.4 vs 6000.2');
+});
+
+describe('findPatterns: yes/no and symptom outcomes', () => {
+  const snack: Question = { ...ex, id: 30, label: 'Snacking' };
+  const d = span(40);
+  const F = flagsFor(d.length, 5);
+  const only = (r: ReturnType<typeof findPatterns>) => (r.status === 'found' ? r.patterns : []);
+
+  test('a habit that goes with a ticked symptom is found and worded as a rate', () => {
+    const answers = d.flatMap((day, i) => [
+      a(snack, day, F[i]!),
+      a(sym, day, (F[i]! ? i % 5 !== 0 : i % 9 === 0) ? ['Headache'] : []),
+    ]);
+    const p = only(findPatterns([snack, sym], answers, d)).find((x) => x.outcome.option === 'Headache')!;
+    expect(p.lag).toBe(0);
+    expect(p.onMean).toBeGreaterThan(p.offMean);
+    expect(describePattern(p)).toMatch(/you picked "Headache" for Symptoms \d+% of the time vs \d+% /);
+  });
+
+  test('the day after counts too, and a perfect split does not divide by zero', () => {
+    const headache: Question = { ...ex, id: 31, label: 'Headache' };
+    const answers = d.flatMap((day, i) => [a(snack, day, F[i]!), a(headache, day, i > 0 && F[i - 1]!)]);
+    const p = only(findPatterns([snack, headache], answers, d)).find((x) => x.lag === 1 && x.signal.questionId === 30)!;
+    expect(describePattern(p)).toBe(
+      `The day after Snacking was Yes, Headache was Yes 100% of the time vs 0% when it was No (${p.onDays + p.offDays} days).`,
+    );
+  });
+
+  test('an outcome seen on fewer than 5 days is not tested', () => {
+    const headache: Question = { ...ex, id: 31, label: 'Headache' };
+    const answers = d.flatMap((day, i) => [a(snack, day, i < 8), a(headache, day, i < 4)]);
+    expect(only(findPatterns([snack, headache], answers, d))).toEqual([]);
+  });
 });

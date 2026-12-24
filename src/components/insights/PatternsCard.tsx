@@ -25,7 +25,7 @@ export function PatternsCard({ result }: { result: PatternsResult }) {
         )}
         {result.status === 'incomparable' && (
           <Text testID="patterns-incomparable">
-            Patterns compares a yes/no or choice question with a slider, number or time question. Add one of each to see how they move together.
+            Patterns compares your questions with each other. Add a second one, such as a yes/no habit and a slider, to see how they move together.
           </Text>
         )}
         {result.status === 'insufficient' && (
