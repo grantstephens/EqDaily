@@ -71,6 +71,16 @@ describe('adding', () => {
     expect((await screen.findByTestId('form-error')).props.children).toMatch(/min/);
     expect(await h.store.listQuestions()).toEqual([]);
   });
+  test('a cleared scale bound is an error, not zero', async () => {
+    const h = await open();
+    await press('add-question');
+    await type('form-label', 'Pain');
+    await press('form-type-scale');
+    await type('scale-min', '');
+    await press('form-save');
+    expect(await screen.findByText(/min and a max/i)).toBeTruthy();
+    expect(await h.store.listQuestions()).toEqual([]);
+  });
   test('a duplicate shows the store message', async () => {
     await open(async (h) => { await h.store.addQuestion(yes); });
     await press('add-question');
