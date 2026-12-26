@@ -1,0 +1,10 @@
+New: Patterns can now explain yes/no answers and choices, such as what goes with a headache. Some borderline number patterns may no longer show.
+
+Fixed:
+- Scrolling over a slider no longer records an answer
+- Typed numbers are no longer lost
+- Import and Export recover after cancelling the file picker
+- Empty scale limits are no longer saved as 0
+- Deleting Garmin data during a sync now sticks
+
+Faster: answering no longer recalculates hidden screens.
