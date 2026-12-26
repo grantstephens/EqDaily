@@ -1,5 +1,5 @@
 // src/domain/patternStats.test.ts
-import { mean, tTwoSidedP, welch } from './patternStats';
+import { mean, tTwoSidedP, welch, fisherP } from './patternStats';
 
 describe('tTwoSidedP', () => {
   test.each([
@@ -58,4 +58,15 @@ describe('welch', () => {
 
 test('mean', () => {
   expect(mean([1, 2, 3, 6])).toBe(3);
+});
+
+describe('fisherP', () => {
+  test('matches R fisher.test', () => {
+    expect(fisherP(3, 4, 1, 4)).toBeCloseTo(0.4857142857, 9); // the tea-tasting table
+    expect(fisherP(1, 12, 9, 12)).toBeCloseTo(0.002759456, 9);
+  });
+  test('stays finite on long histories', () => {
+    expect(fisherP(0, 3000, 3000, 3000)).toBeLessThan(1e-12);
+    expect(fisherP(1500, 3000, 1500, 3000)).toBeCloseTo(1, 9);
+  });
 });

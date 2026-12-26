@@ -1,6 +1,6 @@
 // src/domain/patterns.ts
-import { addDays, type JournalDate } from './date';
-import { mean, welch } from './patternStats';
+import type { JournalDate } from './date';
+import { cohensH, fisherP, mean, welch } from './patternStats';
 import type { Answer, Question } from './question';
 import type { GarminSeries } from './garminSeries';
 import { minutesToTime, timeToMinutes, unwrapTimes } from './time';
@@ -141,7 +141,7 @@ export function buildSignals(
 export const MIN_SIDE = 5;
 /** And the two sides together this many. */
 export const MIN_PAIRED = 14;
-/** Cohen's d must be at least this large (in either direction). */
+/** Cohen's d (h for yes/no outcomes) must be at least this large (in either direction). */
 export const MIN_EFFECT = 0.5;
 /** Family-wise error rate; divided by the number of comparisons actually run. */
 export const ALPHA = 0.05;
@@ -149,20 +149,21 @@ export const MAX_PATTERNS = 3;
 
 export interface Pattern {
   signal: { questionId: number; label: string; sourceType: SourceType; option?: string; derived?: 'high' };
-  outcome: { questionId: number; label: string; type: 'scale' | 'number' | 'time'; unit?: string; decimals?: number };
+  outcome: { questionId: number; label: string; type: SourceType; unit?: string; decimals?: number; option?: string };
   lag: 0 | 1;
+  /** The outcome's average; for a yes/no or option outcome, the share of days it happened. */
   onMean: number;
   offMean: number;
   onDays: number;
   offDays: number;
-  /** Cohen's d for on minus off. */
+  /** Effect size for on minus off: Cohen's d, or h for a yes/no or option outcome. */
   d: number;
 }
 
 export type PatternsResult =
   /** Too few days of answers to compare anything yet. */
   | { status: 'insufficient' }
-  /** Enough days, but there is nothing to compare: no yes/no-or-choice question, or no slider/number/time one. */
+  /** Enough days, but there is nothing to compare: no signal has another question to be compared with. */
   | { status: 'incomparable' }
   /** Things were compared and nothing stood out. */
   | { status: 'none' }
@@ -171,9 +172,11 @@ export type PatternsResult =
 interface Candidate { pattern: Pattern; p: number }
 
 /**
- * findPatterns compares every on/off signal with every numeric outcome from a
- * different question, on the same day and on the following day. A comparison
- * only uses dates where both values exist. Findings must have a meaningful
+ * findPatterns compares every on/off signal with every outcome from a
+ * different question, on the same day and on the following day. Outcomes are
+ * the numeric series (compared by average) and the yes/no answers and options
+ * (compared by how often they happen; each needs MIN_SIDE days both ways). A
+ * comparison only uses dates where both values exist. Findings must have a meaningful
  * effect size and survive a Bonferroni correction for the number of comparisons
  * actually run; at most one per (signal question, outcome question) pair, at
  * most MAX_PATTERNS overall, strongest first. `dates` must be consecutive days.
@@ -184,20 +187,32 @@ export function findPatterns(
   const { binary, numeric } = buildSignals(questions, answers, dates, garmin);
   const candidates: Candidate[] = [];
   let run = 0;
-  // addDays parses and formats a string; do it once per day, not once per comparison.
-  const nextDay = new Map(dates.map((day) => [day, addDays(day, 1)] as const));
+  // Lay every series out by day index once: the comparisons below are then plain array reads,
+  // and "the following day" is the next index, because `dates` are consecutive.
+  const index = new Map(dates.map((day, i) => [day, i] as const));
+  const signals = binary.map((b) => {
+    const at = new Int8Array(dates.length).fill(-1); // -1: not answered
+    for (const [date, flag] of b.days) at[index.get(date)!] = flag ? 1 : 0;
+    return { ...b, at };
+  });
+  const series = numeric.map((n) => {
+    const at = new Float64Array(dates.length).fill(NaN);
+    for (const [date, v] of n.values) at[index.get(date)!] = v;
+    return { ...n, at };
+  });
 
-  for (const s of binary) {
-    for (const o of numeric) {
+  for (const s of signals) {
+    for (const o of series) {
       if (s.questionId === o.questionId) continue;
       // The watch's own metrics track each other by construction; comparing them finds nothing about the user.
       if (s.questionId < 0 && o.questionId < 0) continue;
       for (const lag of [0, 1] as const) {
         const on: number[] = [];
         const off: number[] = [];
-        for (const [date, flag] of s.days) {
-          const v = o.values.get(lag === 0 ? date : nextDay.get(date)!);
-          if (v === undefined) continue;
+        for (let i = 0; i + lag < dates.length; i++) {
+          const flag = s.at[i]!;
+          const v = o.at[i + lag]!;
+          if (flag < 0 || Number.isNaN(v)) continue;
           (flag ? on : off).push(v);
         }
         if (on.length < MIN_SIDE || off.length < MIN_SIDE || on.length + off.length < MIN_PAIRED) continue;
@@ -215,13 +230,49 @@ export function findPatterns(
       }
     }
   }
+  // Yes/no answers and picked options as outcomes: what goes with a headache?
+  const events = signals.filter((b) => b.derived === undefined);
+  for (const s of signals) {
+    for (const o of events) {
+      if (s.questionId === o.questionId) continue;
+      for (const lag of [0, 1] as const) {
+        let on = 0;
+        let onYes = 0;
+        let off = 0;
+        let offYes = 0;
+        for (let i = 0; i + lag < dates.length; i++) {
+          const flag = s.at[i]!;
+          const v = o.at[i + lag]!;
+          if (flag < 0 || v < 0) continue;
+          if (flag) { on++; onYes += v; }
+          else { off++; offYes += v; }
+        }
+        const total = on + off;
+        const yes = onYes + offYes;
+        if (on < MIN_SIDE || off < MIN_SIDE || total < MIN_PAIRED || yes < MIN_SIDE || total - yes < MIN_SIDE) continue;
+        run++;
+        const h = cohensH(onYes / on, offYes / off);
+        if (Math.abs(h) < MIN_EFFECT) continue; // the exact test is the costly part
+        candidates.push({
+          p: fisherP(onYes, on, offYes, off),
+          pattern: {
+            signal: { questionId: s.questionId, label: s.label, sourceType: s.sourceType, option: s.option, derived: s.derived },
+            outcome: { questionId: o.questionId, label: o.label, type: o.sourceType, option: o.option },
+            lag, onMean: onYes / on, offMean: offYes / off, onDays: on, offDays: off, d: h,
+          },
+        });
+      }
+    }
+  }
   if (run === 0) {
     // Only the user's own answers count towards "enough days": Garmin days alone prove nothing about them.
     const answered = new Set<JournalDate>();
     for (const s of binary) if (s.questionId > 0) for (const day of s.days.keys()) answered.add(day);
     for (const o of numeric) if (o.questionId > 0) for (const day of o.values.keys()) answered.add(day);
     if (answered.size < MIN_PAIRED) return { status: 'insufficient' };
-    const pairable = binary.some((s) => numeric.some((o) => o.questionId !== s.questionId && (s.questionId > 0 || o.questionId > 0)));
+    const pairable = binary.some((s) =>
+      numeric.some((o) => o.questionId !== s.questionId && (s.questionId > 0 || o.questionId > 0))
+      || events.some((o) => o.questionId !== s.questionId));
     return { status: pairable ? 'none' : 'incomparable' };
   }
 
@@ -257,7 +308,7 @@ export function findPatternsWithFallback(
   return all.status === 'found' ? { ...all, fromAllData: true } : all;
 }
 
-function formatValue(type: 'scale' | 'number' | 'time', v: number, unit?: string, decimals = 1): string {
+function formatValue(type: SourceType, v: number, unit?: string, decimals = 1): string {
   if (type === 'time') return minutesToTime(v);
   return unit ? `${v.toFixed(decimals)} ${unit}` : v.toFixed(decimals);
 }
@@ -279,12 +330,20 @@ export function describePattern(p: Pattern): string {
   }
   const lead = p.lag === 0 ? `On days ${cond}` : `The day after ${cond}`;
 
+  const days = `${p.onDays + p.offDays} days`;
+  if (p.outcome.type === 'yesno' || p.outcome.type === 'choice' || p.outcome.type === 'checkboxes') {
+    const what = p.outcome.option === undefined
+      ? `${p.outcome.label} was Yes`
+      : `you picked "${p.outcome.option}" for ${p.outcome.label}`;
+    return `${lead}, ${what} ${Math.round(p.onMean * 100)}% of the time vs ${Math.round(p.offMean * 100)}% ${other} (${days}).`;
+  }
+
   const extra: string[] = [];
   if (p.outcome.type === 'time') {
     const gap = Math.round(p.onMean - p.offMean);
     if (gap !== 0) extra.push(`${Math.abs(gap)} min ${gap > 0 ? 'later' : 'earlier'}`);
   }
-  extra.push(`${p.onDays + p.offDays} days`);
+  extra.push(days);
 
   const on = formatValue(p.outcome.type, p.onMean, p.outcome.unit, p.outcome.decimals);
   const off = formatValue(p.outcome.type, p.offMean, p.outcome.unit, p.outcome.decimals);

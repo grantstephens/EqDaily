@@ -1,5 +1,5 @@
 // src/domain/patternStats.ts
-/** Small statistics kit for Patterns: Welch's t-test, Cohen's d, Student-t p-values. */
+/** Small statistics kit for Patterns: Welch's t-test and Cohen's d for numbers, Fisher's test and Cohen's h for rates. */
 
 export const mean = (xs: number[]): number => xs.reduce((a, b) => a + b, 0) / xs.length;
 
@@ -82,4 +82,34 @@ export function welch(a: number[], b: number[]): Welch | null {
   const df = se2 ** 2 / ((va / a.length) ** 2 / (a.length - 1) + (vb / b.length) ** 2 / (b.length - 1));
   const pooled = Math.sqrt(((a.length - 1) * va + (b.length - 1) * vb) / (a.length + b.length - 2));
   return { t, df, p: tTwoSidedP(t, df), d: diff / pooled };
+}
+
+/** Cohen's h: the effect size for the gap between two proportions (p minus q). */
+export const cohensH = (p: number, q: number): number => 2 * (Math.asin(Math.sqrt(p)) - Math.asin(Math.sqrt(q)));
+
+/**
+ * fisherP is the two-sided p-value of Fisher's exact test: of `n1` days in one
+ * group `k1` were yes, of `n2` in the other `k2`. It sums every split of the
+ * yes days between the groups that is no more likely than the one observed.
+ */
+export function fisherP(k1: number, n1: number, k2: number, n2: number): number {
+  const yes = k1 + k2;
+  const lo = Math.max(0, yes - n2);
+  const hi = Math.min(yes, n1);
+  // Weights relative to the most likely split, each from its neighbour, so no factorial can overflow.
+  const mode = Math.min(hi, Math.max(lo, Math.floor(((n1 + 1) * (yes + 1)) / (n1 + n2 + 2))));
+  const step = (k: number) => ((n1 - k) * (yes - k)) / ((k + 1) * (n2 - yes + k + 1)); // P(k+1) / P(k)
+  const weights = [1];
+  for (let k = mode, w = 1; k < hi; k++) weights.push((w *= step(k)));
+  for (let k = mode, w = 1; k > lo; k--) weights.push((w /= step(k - 1)));
+  let observed = 1;
+  for (let k = mode; k < k1; k++) observed *= step(k);
+  for (let k = mode; k > k1; k--) observed /= step(k - 1);
+  let total = 0;
+  let extreme = 0;
+  for (const w of weights) {
+    total += w;
+    if (w <= observed * (1 + 1e-7)) extreme += w;
+  }
+  return extreme / total;
 }

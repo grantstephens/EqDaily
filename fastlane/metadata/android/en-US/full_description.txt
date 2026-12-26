@@ -7,7 +7,7 @@ Everything stays on your device. There is no account and no EqDaily server. Two 
 * Skipped is not "no": a question you leave alone is never counted in any statistic
 * Insights over 7, 30, 90 days or all time, each showing "n of m days answered"
 * Streaks, a weekly summary and a calendar heatmap
-* Patterns: gentle hints such as how your mood differs on days you were short on sleep
+* Patterns: gentle hints such as how your mood differs on days you were short on sleep, or how often a headache follows a late night
 * Optional Garmin sync (Android): sleep, steps, heart rate and more beside your answers, and in Patterns
 * A first-launch guide with suggested starter questions
 * Backup and restore as a plain zip of CSV files, so your data is never locked in
