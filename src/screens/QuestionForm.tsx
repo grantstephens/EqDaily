@@ -55,12 +55,14 @@ export function QuestionForm({ initial, answered, usage, onSave, onCancel }: Pro
   const [busy, setBusy] = useState(false);
 
   const optional = (s: string) => (s.trim() === '' ? undefined : Number(s));
+  // Number('') is 0, which would pass for a bound the user cleared.
+  const required = (s: string) => (s.trim() === '' ? NaN : Number(s));
 
   const build = (): NewQuestion => {
     const base = { label, hideFromInsights: hide };
     switch (type) {
       case 'scale':
-        return { ...base, type, config: { min: Number(scaleMin), max: Number(scaleMax), step: optional(scaleStep) } };
+        return { ...base, type, config: { min: required(scaleMin), max: required(scaleMax), step: optional(scaleStep) } };
       case 'number':
         return { ...base, type, config: { min: optional(numMin), max: optional(numMax), unit: unit.trim() || undefined, decimals } };
       case 'text':

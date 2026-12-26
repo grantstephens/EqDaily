@@ -76,6 +76,11 @@ export function createGarminController(deps: GarminControllerDeps): GarminContro
     } catch {
       outcome = { ran: true, groupsOk: [], groupsFailed: [], aborted: 'storage', rowsWritten: 0 };
     }
+    // Disconnected mid-run: the run failing for lack of a key says nothing about the key.
+    if (!snap.connected) {
+      set({ syncing: false, dataVersion: snap.dataVersion + 1 });
+      return outcome;
+    }
     const ok = syncSucceeded(outcome);
     const settings: GarminSettings = ok
       ? { ...snap.settings, lastOkAt: toRfc3339Utc(deps.now()), needsKey: false }
@@ -165,6 +170,8 @@ export function createGarminController(deps: GarminControllerDeps): GarminContro
     },
 
     async wipeData() {
+      // A run in flight would write its rows back after the wipe.
+      await inflight;
       await deps.store.wipeGarminData();
       set({ dataVersion: snap.dataVersion + 1 });
     },

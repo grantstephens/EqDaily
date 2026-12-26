@@ -205,6 +205,18 @@ test('disconnect deletes the key and token cache, keeps the data, and stops sync
   expect(h.controller.snapshot().dataVersion).toBe(before + 1);
 });
 
+test('wiping during a sync leaves nothing behind, and disconnecting does not flag the key as bad', async () => {
+  const h = await make();
+  const running = h.controller.syncNow();
+  await h.controller.disconnect();
+  const wiped = h.controller.wipeData();
+  await Promise.all([running, wiped]);
+  expect(await h.store.garminDayCount()).toBe(0);
+  expect(h.controller.snapshot()).toMatchObject({ connected: false, syncing: false, lastFailure: null });
+  expect(h.controller.snapshot().settings.needsKey).toBe(false);
+  expect(h.prefsBox.value.needsKey).toBe(false);
+});
+
 test('setToggle persists, bumps dataVersion, and the next sync skips that endpoint; a failed save rejects and changes nothing', async () => {
   const h = await make();
   const before = h.controller.snapshot().dataVersion;
