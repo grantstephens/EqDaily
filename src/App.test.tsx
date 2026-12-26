@@ -67,3 +67,30 @@ test('answers filled in on Today show up on Insights without restarting', async 
   await fireEvent.press(screen.getByTestId('tab-Insights'));
   await screen.findByText(/1 of 1 days? answered/);
 });
+
+test('hidden tabs do not reread history while you answer on Today, and catch up when shown', async () => {
+  const store = await SqliteStore.open(openNodeSqlite(':memory:'));
+  await store.addQuestion({ label: 'Exercise', type: 'yesno', config: {} as never, hideFromInsights: false });
+  openStore.mockResolvedValue(store);
+  const insightsReads = jest.spyOn(store, 'answersBetween');
+  const settingsReads = jest.spyOn(store, 'allAnswers');
+  await render(<App />);
+  await screen.findByText('Exercise');
+  await fireEvent.press(screen.getByTestId('tab-Insights'));
+  await screen.findByText(/Nothing to show yet/);
+  await fireEvent.press(screen.getByTestId('tab-Settings'));
+  await screen.findByTestId('manage-questions');
+  await fireEvent.press(screen.getByTestId('tab-Today'));
+  insightsReads.mockClear();
+  settingsReads.mockClear();
+
+  await fireEvent.press(screen.getByTestId('yesno-yes'));
+  await waitFor(async () => expect(await store.firstAnswerDate()).not.toBeNull());
+  await fireEvent.press(screen.getByTestId('yesno-no'));
+  expect(insightsReads).not.toHaveBeenCalled();
+  expect(settingsReads).not.toHaveBeenCalled();
+
+  await fireEvent.press(screen.getByTestId('tab-Insights'));
+  await waitFor(() => expect(screen.queryByText(/Nothing to show yet/)).toBeNull());
+  expect(insightsReads).toHaveBeenCalledTimes(1);
+});
