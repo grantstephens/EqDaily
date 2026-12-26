@@ -64,6 +64,82 @@ describe('scale', () => {
   });
 });
 
+/** One finger on the slider: down at x, then through the given [dx, dy] offsets, with the events PanResponder reads. */
+function touchSlider(x: number) {
+  let t = 0;
+  let last = { x, y: 0 };
+  const send = (type: string, dx: number, dy: number) => {
+    t += 1;
+    const at = { x: x + dx, y: dy };
+    const touch = {
+      touchActive: type !== 'responderRelease', startPageX: x, startPageY: 0, startTimeStamp: 1,
+      currentPageX: at.x, currentPageY: at.y, currentTimeStamp: t,
+      previousPageX: last.x, previousPageY: last.y, previousTimeStamp: t - 1,
+    };
+    last = at;
+    return fireEvent(screen.getByTestId('scale-slider'), type, {
+      nativeEvent: { locationX: at.x },
+      touchHistory: { touchBank: [touch], numberActiveTouches: 1, indexOfSingleActiveTouch: 0, mostRecentTimeStamp: t },
+    });
+  };
+  return {
+    down: () => send('responderGrant', 0, 0),
+    move: (dx: number, dy = 0) => send('responderMove', dx, dy),
+    up: (dx = 0, dy = 0) => send('responderRelease', dx, dy),
+    stolen: () => send('responderTerminate', 0, 0),
+  };
+}
+
+describe('slider touch', () => {
+  // 100pt wide on a 0-10 scale: x = 10 * value.
+  async function slider(value: number | null = null) {
+    const onChange = await show(scaleQ(0, 10), value);
+    await fireEvent(screen.getByTestId('scale-slider'), 'layout', { nativeEvent: { layout: { width: 100 } } });
+    return onChange;
+  }
+
+  test('a tap answers when the finger lifts', async () => {
+    const onChange = await slider();
+    const finger = touchSlider(70);
+    await finger.down();
+    expect(onChange).not.toHaveBeenCalled();
+    await finger.up();
+    expect(onChange.mock.calls).toEqual([[7]]);
+  });
+
+  test('a drag shows each value but saves only the last', async () => {
+    const onChange = await slider(2);
+    const finger = touchSlider(20);
+    await finger.down();
+    await finger.move(30);
+    expect(screen.getByTestId('scale-readout')).toHaveTextContent('5');
+    await finger.move(60);
+    expect(onChange).not.toHaveBeenCalled();
+    await finger.up(60);
+    expect(onChange.mock.calls).toEqual([[8]]);
+  });
+
+  test('a vertical swipe across the slider records nothing', async () => {
+    const onChange = await slider();
+    const finger = touchSlider(70);
+    await finger.down();
+    await finger.move(2, -40);
+    await finger.up(3, -80);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('scale-readout')).toHaveTextContent('—');
+  });
+
+  test('a gesture the page takes over records nothing and drops the preview', async () => {
+    const onChange = await slider(3);
+    const finger = touchSlider(30);
+    await finger.down();
+    await finger.move(40);
+    await finger.stolen();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('scale-readout')).toHaveTextContent('3');
+  });
+});
+
 describe('scale start value', () => {
   test('first + on an integer 1-10 scale lands on a whole number', async () => {
     const onChange = await show(scaleQ(1, 10), null);
@@ -133,6 +209,46 @@ describe('number', () => {
   test('shows the unit', async () => {
     await show(numberQ({ unit: 'meals' }), 2);
     expect(screen.getByText('meals')).toBeTruthy();
+  });
+});
+
+describe('number drafts', () => {
+  const type = (text: string) => fireEvent.changeText(screen.getByTestId('number-input'), text);
+
+  test('a typed number is saved when the card goes away without a blur', async () => {
+    const onChange = jest.fn();
+    const view = await render(<AnswerInput question={numberQ()} value={null} onChange={onChange} optionUsage={[]} />);
+    await type('4');
+    await view.unmount();
+    expect(onChange.mock.calls).toEqual([[4]]);
+  });
+
+  test('a typed number is saved when the keyboard is hidden', async () => {
+    const listeners: (() => void)[] = [];
+    const spy = jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, fn: () => void) => {
+      if (event === 'keyboardDidHide') listeners.push(fn);
+      return { remove: () => {} };
+    }) as never);
+    const onChange = await show(numberQ(), null);
+    await type('4');
+    await act(async () => listeners.at(-1)!());
+    expect(onChange.mock.calls).toEqual([[4]]);
+    spy.mockRestore();
+  });
+
+  test('+ steps from the typed number, not the saved one', async () => {
+    const onChange = await show(numberQ(), 3);
+    await type('70');
+    await press('number-plus');
+    expect(onChange.mock.calls).toEqual([[71]]);
+    expect(screen.getByTestId('number-input').props.value).toBe('71');
+  });
+
+  test('an untouched field saves nothing when it goes away', async () => {
+    const onChange = jest.fn();
+    const view = await render(<AnswerInput question={numberQ()} value={3} onChange={onChange} optionUsage={[]} />);
+    await view.unmount();
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
 
