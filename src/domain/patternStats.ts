@@ -1,14 +1,10 @@
 // src/domain/patternStats.ts
-/** Small statistics kit for Patterns: Welch's t-test and Cohen's d for numbers, Fisher's test and Cohen's h for rates. */
+/**
+ * Small statistics kit for Patterns: Welch's t-test and Cohen's d for numbers, Fisher's test and Cohen's h for
+ * rates, and the Benjamini-Hochberg step-up for many tests at once.
+ */
 
 export const mean = (xs: number[]): number => xs.reduce((a, b) => a + b, 0) / xs.length;
-
-const variance = (xs: number[]): number => {
-  // identical decimals (7.1, 7.1, ...) leave float noise in the mean; call them exactly constant
-  if (xs.every((x) => x === xs[0])) return 0;
-  const m = mean(xs);
-  return xs.reduce((a, x) => a + (x - m) ** 2, 0) / (xs.length - 1);
-};
 
 // ln Γ(x), Lanczos approximation (Numerical Recipes), ~1e-10 accurate.
 function lgamma(x: number): number {
@@ -64,24 +60,91 @@ export function tTwoSidedP(t: number, df: number): number {
   return betai(df / (df + t * t), df / 2, 0.5);
 }
 
-export interface Welch { t: number; df: number; p: number; d: number }
+/** One group's size and running sums: all a mean and a variance need, gathered in a single pass. */
+export interface Moments { n: number; sum: number; squares: number }
+
+export const emptyMoments = (): Moments => ({ n: 0, sum: 0, squares: 0 });
+
+export function push(m: Moments, x: number): void {
+  m.n++;
+  m.sum += x;
+  m.squares += x * x;
+}
+
+export const meanOf = (m: Moments): number => m.sum / m.n;
+
+/** Sample variance. Identical decimals (7.1, 7.1, ...) leave float noise behind; that counts as exactly constant. */
+export function varianceOf(m: Moments): number {
+  const v = (m.squares - (m.sum * m.sum) / m.n) / (m.n - 1);
+  return v <= 1e-12 * (m.squares / m.n) ? 0 : v;
+}
+
+export interface Welch { t: number; df: number; d: number }
 
 /**
- * welch compares the means of two groups (a minus b). `d` is Cohen's d with the
- * pooled SD. Null when either group has fewer than two values or when neither
- * group varies at all (nothing to compare against).
+ * welch compares the means of two groups (a minus b). `d` is Cohen's d with the pooled SD. Null when either group
+ * has fewer than two values or when neither group varies at all (nothing to compare against). The p-value is left
+ * to tTwoSidedP, so callers only pay for it once the effect is worth it.
  */
-export function welch(a: number[], b: number[]): Welch | null {
-  if (a.length < 2 || b.length < 2) return null;
-  const va = variance(a);
-  const vb = variance(b);
+export function welch(a: Moments, b: Moments): Welch | null {
+  if (a.n < 2 || b.n < 2) return null;
+  const va = varianceOf(a);
+  const vb = varianceOf(b);
   if (va === 0 && vb === 0) return null;
-  const se2 = va / a.length + vb / b.length;
-  const diff = mean(a) - mean(b);
+  const se2 = va / a.n + vb / b.n;
+  const diff = meanOf(a) - meanOf(b);
   const t = diff / Math.sqrt(se2);
-  const df = se2 ** 2 / ((va / a.length) ** 2 / (a.length - 1) + (vb / b.length) ** 2 / (b.length - 1));
-  const pooled = Math.sqrt(((a.length - 1) * va + (b.length - 1) * vb) / (a.length + b.length - 2));
-  return { t, df, p: tTwoSidedP(t, df), d: diff / pooled };
+  const df = se2 ** 2 / ((va / a.n) ** 2 / (a.n - 1) + (vb / b.n) ** 2 / (b.n - 1));
+  const pooled = Math.sqrt(((a.n - 1) * va + (b.n - 1) * vb) / (a.n + b.n - 2));
+  return { t, df, d: diff / pooled };
+}
+
+/**
+ * stepUp is the Benjamini-Hochberg threshold: of `tests` comparisons run, p-values at or below the returned value
+ * are discoveries at false-discovery rate `q`. `ps` may hold only the promising ones; leaving the rest out only
+ * makes it stricter. 0 when nothing passes.
+ */
+export function stepUp(ps: readonly number[], tests: number, q: number): number {
+  const sorted = [...ps].sort((a, b) => a - b);
+  for (let k = sorted.length; k > 0; k--) if (sorted[k - 1]! <= (k * q) / tests) return sorted[k - 1]!;
+  return 0;
+}
+
+/**
+ * stickiness is the lag-1 autocorrelation of a series indexed by day, over neighbouring days that both have a value
+ * (NaN = none). 0 when it cannot be told.
+ */
+export function stickiness(n: number, at: (i: number) => number): number {
+  const all = emptyMoments();
+  for (let i = 0; i < n; i++) {
+    const v = at(i);
+    if (!Number.isNaN(v)) push(all, v);
+  }
+  if (all.n < 3) return 0;
+  const mean = meanOf(all);
+  const variance = varianceOf(all);
+  if (variance === 0) return 0;
+  let product = 0;
+  let pairs = 0;
+  let previous = NaN;
+  for (let i = 0; i < n; i++) {
+    const v = at(i);
+    if (!Number.isNaN(v) && !Number.isNaN(previous)) {
+      product += (v - mean) * (previous - mean);
+      pairs++;
+    }
+    previous = v;
+  }
+  return pairs === 0 ? 0 : product / pairs / variance;
+}
+
+/**
+ * When two series both tend to repeat yesterday, their days are not separate pieces of evidence: this is how many
+ * days it takes to be worth one (Bartlett). Never below 1.
+ */
+export function inflation(a: number, b: number): number {
+  const r = Math.min(0.8, Math.max(0, a * b));
+  return (1 + r) / (1 - r);
 }
 
 /** Cohen's h: the effect size for the gap between two proportions (p minus q). */

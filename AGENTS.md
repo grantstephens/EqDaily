@@ -29,7 +29,7 @@ Layered, dependencies pointing inward. Only `App.tsx` imports from `src/screens`
 
 | Directory | Role |
 |---|---|
-| `src/domain` | Pure logic, no React/Expo: dates, the question model and validation (`question.ts`), lock rules, answer normalisation (`planAnswerWrite`), option ranking, time maths, stepping, statistics (`stats.ts`), Patterns (`patterns.ts`, `patternStats.ts`), streaks and the weekly summary (`streaks.ts`, `weekly.ts`), starter templates and the setup-guide state machine (`guide.ts`), import planning, and the `Store` interface. Garmin metric catalogue, parsing, window planning, formatting and Insights series (`garmin*.ts`). Runs in plain Node Jest. |
+| `src/domain` | Pure logic, no React/Expo: dates, the question model and validation (`question.ts`), lock rules, answer normalisation (`planAnswerWrite`), option ranking, time maths, stepping, statistics (`stats.ts`), Patterns (`pattern*.ts`, entry `patterns.ts`), streaks and the weekly summary (`streaks.ts`, `weekly.ts`), starter templates and the setup-guide state machine (`guide.ts`), import planning, and the `Store` interface. Garmin metric catalogue, parsing, window planning, formatting and Insights series (`garmin*.ts`). Runs in plain Node Jest. |
 | `src/storage` | `SqliteStore` (Android, via the `SqlDatabase` seam: `expo-sqlite` on device, `node:sqlite` in tests) and `IndexedDbStore` (web), both held to one behavioural contract (`storeContract.ts`) run against each. |
 | `src/garmin` | Garmin HTTP client, one sync run and the controller (auto-sync trigger, connect/disconnect). No React; fetch, key store, prefs, clock and timer are injected so tests use fakes (`fakes.ts`). |
 | `src/csv` | `bundle.ts` zips `questions.csv` + `answers.csv` (+ `garmin.csv` when Garmin readings exist); `values.ts` encodes answer values; `format.ts` is the RFC 4180 reader/writer. |
@@ -72,6 +72,7 @@ Layered, dependencies pointing inward. Only `App.tsx` imports from `src/screens`
   `expo-secure-store`'s `androidx.biometric` dependency, unused) are in `android.blockedPermissions` along with
   the four injectable ones. Verify a real build with `aapt dump permissions <apk>`
   (`tools/verify-release-apk.sh` asserts exactly INTERNET).
+- **Patterns must not cry wolf.** Each detector (`patternDetectors.ts`) counts every comparison it runs, `patterns.ts` corrects for that per detector, autocorrelated series are discounted (`patternStats.inflation`), and drift / weekend / carry-over checks drop or downgrade confounded findings. A new detector must keep the pure-noise test in `patterns.test.ts` passing. Wording is association, never cause. It reads all history, not the chosen range.
 - **Garmin data is separate.** It lives in `garmin_day`/`garmin_group`, never in `answer`; it never auto-fills an answer; Patterns/Insights read only `complete` rows.
 - **Garmin readings are in the backup, as an optional `garmin.csv`.** Export writes it only when readings exist (so a non-Garmin backup is unchanged) and
   never exports sync bookkeeping (`garmin_group` watermarks): after a restore the next sync re-fetches 30 days. Import validates it with the other
