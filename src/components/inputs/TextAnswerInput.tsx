@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Keyboard, View } from 'react-native';
+import { Keyboard, View, type ViewInstance } from 'react-native';
 import { Button, TextInput } from 'react-native-paper';
 
 import { touchButton } from '../touch';
@@ -25,7 +25,7 @@ const IDLE_MS = 800;
 export function TextAnswerInput({ question, value, onChange, showDone }: Props) {
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState(value ?? '');
-  const wrap = useRef<View>(null);
+  const wrap = useRef<ViewInstance>(null);
   const draftRef = useRef(draft);
   const committed = useRef(value ?? '');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);

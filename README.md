@@ -95,7 +95,7 @@ This is why the Android build declares the `INTERNET` permission, and the only t
 
 ## Development
 
-Toolchain is pinned in `mise.toml` (`mise install`). Expo SDK 57.
+Toolchain is pinned in `mise.toml` (`mise install`). Expo SDK 58.
 
 ```bash
 make check     # tsc --noEmit && jest — the gate before any commit

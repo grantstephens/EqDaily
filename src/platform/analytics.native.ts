@@ -15,7 +15,7 @@ export async function getAnalyticsEnabled(): Promise<boolean> {
 export async function setAnalyticsEnabled(enabled: boolean): Promise<void> {
   if (file.exists) file.delete();
   file.create();
-  file.write(JSON.stringify({ enabled }));
+  file.writeSync(JSON.stringify({ enabled }));
 }
 
 export async function trackScreenView(screenName: string): Promise<void> {

@@ -13,5 +13,5 @@ export async function getOnboarded(): Promise<boolean> {
 export async function setOnboarded(): Promise<void> {
   if (file.exists) file.delete();
   file.create();
-  file.write(JSON.stringify({ done: true }));
+  file.writeSync(JSON.stringify({ done: true }));
 }

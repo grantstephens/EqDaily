@@ -36,7 +36,7 @@ export async function saveBundle(name: string, bytes: Uint8Array): Promise<strin
   // the last one has the same dated name.
   if (file.exists) file.delete();
   file.create();
-  file.write(bytes);
+  file.writeSync(bytes);
 
   if (!(await Sharing.isAvailableAsync())) {
     // No share target at all. The file is written and named; say so rather
