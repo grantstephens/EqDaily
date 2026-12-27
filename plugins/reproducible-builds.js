@@ -25,10 +25,19 @@ const ANCHOR = 'apply plugin: "com.facebook.react"';
 // F-Droid recipe, so release.yml, F-Droid and local prebuilds stay identical.
 const KOTLIN_VALIDATION = { type: 'property', key: 'kotlin.jvm.target.validation.mode', value: 'warning' };
 
+// expo-modules-core ships prebuilt native libraries and uses them by default.
+// F-Droid does not allow prebuilt binaries, and the reference APKs must be
+// built from the same inputs as F-Droid's, so compile them from source.
+const BUILD_CORE_FROM_SOURCE = { type: 'property', key: 'expo.core.buildFromSource', value: 'true' };
+
+const GRADLE_PROPERTIES = [KOTLIN_VALIDATION, BUILD_CORE_FROM_SOURCE];
+
 module.exports = function withReproducibleBuilds(config) {
   config = withGradleProperties(config, (mod) => {
-    mod.modResults = mod.modResults.filter((i) => !(i.type === 'property' && i.key === KOTLIN_VALIDATION.key));
-    mod.modResults.push(KOTLIN_VALIDATION);
+    mod.modResults = mod.modResults.filter(
+      (i) => !(i.type === 'property' && GRADLE_PROPERTIES.some((p) => p.key === i.key)),
+    );
+    mod.modResults.push(...GRADLE_PROPERTIES);
     return mod;
   });
   return withAppBuildGradle(config, (mod) => {
