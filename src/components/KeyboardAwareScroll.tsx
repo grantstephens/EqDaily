@@ -1,16 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Keyboard, ScrollView, TextInput, View,
-  type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps,
+  type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance, type ScrollViewProps,
 } from 'react-native';
 
 import { keyboardOverlap, scrollTarget } from '../domain/keyboardScroll';
 
-/** Methods ScrollView has at runtime that its typings leave out. */
-type ScrollHandle = ScrollView & {
-  measureInWindow(cb: (x: number, y: number, w: number, h: number) => void): void;
-  getInnerViewRef?(): unknown;
-};
+/** A method ScrollView has at runtime that its typings leave out. */
+type ScrollHandle = ScrollViewInstance & { getInnerViewRef?(): unknown };
 
 /** Breathing room kept between a focused field and the keyboard or screen edge. */
 const MARGIN = 24;
@@ -30,7 +27,7 @@ const MARGIN = 24;
 export function KeyboardAwareScroll({
   children, onLayout, onScroll, onContentSizeChange, ...rest
 }: ScrollViewProps) {
-  const ref = useRef<ScrollHandle>(null);
+  const ref = useRef<ScrollViewInstance>(null);
   const [overlap, setOverlap] = useState(0);
   const overlapRef = useRef(0);
   const keyboardTop = useRef<number | null>(null);
@@ -48,7 +45,7 @@ export function KeyboardAwareScroll({
   const reveal = useCallback(() => {
     if (keyboardTop.current === null) return;
     const field = TextInput.State?.currentlyFocusedInput?.();
-    const inner = ref.current?.getInnerViewRef?.();
+    const inner = (ref.current as ScrollHandle | null)?.getInnerViewRef?.();
     if (!field || !inner) return;
     field.measureLayout(
       inner as never,

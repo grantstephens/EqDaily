@@ -13,7 +13,7 @@ Design specs and plans live under `docs/` in the local working tree and are deli
 
 ## Expo version
 
-Expo SDK **57**. Read https://docs.expo.dev/versions/v57.0.0/ before writing Expo API code.
+Expo SDK **58**. Read https://docs.expo.dev/versions/v58.0.0/ before writing Expo API code.
 
 ## Commands
 

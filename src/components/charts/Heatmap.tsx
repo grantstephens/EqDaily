@@ -1,5 +1,5 @@
 import React, { memo, useMemo, useRef } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, View, type ScrollViewInstance } from 'react-native';
 import { Text, useTheme } from 'react-native-paper';
 
 import { calendarGrid, cellLabel, heatmapDates, heatmapSummary, LEVELS, levelAlpha, scaleLevel, withAlpha } from './heatmapGeometry';
@@ -23,7 +23,7 @@ const ROW_LABELS = ['M', '', 'W', '', 'F', '', ''];
  */
 export const Heatmap = memo(function Heatmap({ dates: allDates, values, min = 0, max = 1 }: Props) {
   const theme = useTheme();
-  const scroller = useRef<ScrollView>(null);
+  const scroller = useRef<ScrollViewInstance>(null);
   const dates = useMemo(() => heatmapDates(allDates), [allDates]);
   const { columns, months } = useMemo(() => calendarGrid(dates), [dates]);
 

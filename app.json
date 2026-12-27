@@ -6,12 +6,6 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#4326D9"
-    },
     "android": {
       "package": "xyz.hub13.eqdaily",
       "adaptiveIcon": {
@@ -40,8 +34,18 @@
       "expo-sharing",
       "expo-asset",
       "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#4326D9"
+        }
+      ],
       "@react-native-community/datetimepicker",
-      "./plugins/reproducible-builds.js"
+      "./plugins/reproducible-builds.js",
+      "expo-font",
+      "expo-status-bar"
     ]
   }
 }

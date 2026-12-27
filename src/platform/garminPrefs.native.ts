@@ -11,5 +11,5 @@ export async function loadGarminPrefs(): Promise<GarminSettings> {
 export async function saveGarminPrefs(s: GarminSettings): Promise<void> {
   if (file.exists) file.delete();
   file.create();
-  file.write(JSON.stringify(s));
+  file.writeSync(JSON.stringify(s));
 }
