@@ -1,0 +1,1 @@
+Updated the framework the app is built on (Expo SDK 58), which makes the download a few MB smaller. No new features; everything should work as before.
