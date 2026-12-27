@@ -1,0 +1,3 @@
+Beta: the app's framework has been upgraded (Expo SDK 58). No new features.
+
+Please export a backup first, then report anything that behaves differently, especially typing with the keyboard open, export and import, and the calendar heatmap.
