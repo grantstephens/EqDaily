@@ -6,7 +6,7 @@ import {
   GARMIN_TOGGLES, GARMIN_TOGGLE_LABELS, type GarminToggle,
 } from '../domain/garminMetrics';
 import { formatSyncedAt } from '../domain/garminFormat';
-import { describeFailure, describeOutcome } from '../domain/garminSync';
+import { describeFailure, describeGroupFailures, describeOutcome } from '../domain/garminSync';
 import { useGarmin } from '../GarminContext';
 import { confirm, notify } from '../platform/confirm';
 import { useTracker } from '../TrackerContext';
@@ -21,10 +21,10 @@ const DISCLOSURE =
   'sends only that key and the dates it wants — never your questions or answers. Garmin data is stored only on ' +
   'this device, and is part of the backups you export. Disconnect any time.';
 
-/** The whole Settings → Garmin section: connect, replace key, metric switches, sync now, disconnect. */
+/** The whole Settings → Garmin section: connect, replace key, metric switches, sync now, disconnect, delete data. */
 export function GarminSection() {
   const g = useGarmin();
-  const { store } = useTracker();
+  const { store, revision } = useTracker();
   const [draft, setDraft] = useState('');
   const [keyOpen, setKeyOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -40,7 +40,7 @@ export function GarminSection() {
       (e: unknown) => { void notify('Could not read Garmin data', message(e)); },
     );
     return () => { cancelled = true; };
-  }, [store, g?.controller, dataVersion]);
+  }, [store, g?.controller, dataVersion, revision]);
 
   if (!g) return null;
   if (!g.supported) {
@@ -109,6 +109,20 @@ export function GarminSection() {
     }
   };
 
+  const deleteData = async (n: number) => {
+    try {
+      if (!(await confirm(
+        'Delete Garmin data?',
+        `EqDaily will delete its Garmin data for ${plural(n, 'day')} from this device.${snapshot.connected ? ' The next sync fetches the last 30 days again.' : ''}`,
+      ))) return;
+      await controller.wipeData();
+    } catch (e) {
+      await notify('Could not delete Garmin data', message(e));
+    }
+  };
+
+  const failure = snapshot.failedGroups.length > 0 ? describeGroupFailures(snapshot.failedGroups)
+    : snapshot.lastFailure !== null ? describeFailure(snapshot.lastFailure) : null;
   const keyFieldOpen = snapshot.connected ? keyOpen || s.needsKey : keyOpen;
   const status = s.needsKey ? describeFailure('auth')
     : snapshot.syncing ? 'Syncing…'
@@ -143,7 +157,7 @@ export function GarminSection() {
       {snapshot.connected && (
         <>
           <Text testID="garmin-status">{status}</Text>
-          {snapshot.lastFailure !== null && !s.needsKey && <Text testID="garmin-failure">{describeFailure(snapshot.lastFailure)}</Text>}
+          {failure !== null && !s.needsKey && <Text testID="garmin-failure">{failure}</Text>}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Text style={{ flex: 1 }}>Auto-sync when I start answering today's questions</Text>
             <Switch
@@ -164,9 +178,15 @@ export function GarminSection() {
           <Button {...touchButton} testID="garmin-sync-now" mode="contained-tonal" disabled={busy || snapshot.syncing} onPress={syncNow}>Sync now</Button>
           <Button {...touchButton} testID="garmin-replace-key" mode="outlined" onPress={() => setKeyOpen(true)}>Replace key</Button>
           <Button {...touchButton} testID="garmin-disconnect" mode="outlined" onPress={disconnect}>Disconnect</Button>
-          {days !== null && <Text testID="garmin-days">{`Garmin data on this device: ${plural(days, 'day')}`}</Text>}
           <Text variant="bodySmall">Garmin data is part of the backups you export, so a restore brings it back; the next sync tops up the last 30 days.</Text>
         </>
+      )}
+
+      {days !== null && (snapshot.connected || days > 0) && (
+        <Text testID="garmin-days">{`Garmin data on this device: ${plural(days, 'day')}`}</Text>
+      )}
+      {days !== null && days > 0 && (
+        <Button {...touchButton} testID="garmin-delete-data" mode="outlined" onPress={() => deleteData(days)}>Delete Garmin data</Button>
       )}
     </>
   );

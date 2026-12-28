@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Keyboard, View } from 'react-native';
+import { Keyboard, Platform, View } from 'react-native';
 import { Button, Text, TextInput } from 'react-native-paper';
 import { touchButton } from '../touch';
 
@@ -13,10 +13,17 @@ type Props = {
   onChange: (value: number | null) => void;
 };
 
+/** scaled is v in units of the last decimal place, without float noise (0.07 * 100 is 7.000000000000001). */
+const scaled = (v: number, f: number) => Number((v * f).toFixed(6));
+
 export function NumberInput({ question, value, onChange }: Props) {
   const { min, max, unit, decimals } = question.config;
-  const lo = min ?? -Infinity;
-  const hi = max ?? Infinity;
+  // The nearest storable values inside the bounds: a minimum of 0.5 with no decimals means 1.
+  const f = 10 ** decimals;
+  const lo = min === undefined ? -Infinity : Math.ceil(scaled(min, f)) / f;
+  const hi = max === undefined ? Infinity : Math.floor(scaled(max, f)) / f;
+  // Android's decimal pad may have no minus key. In a browser "numeric" would drop the decimal point instead.
+  const signed = Platform.OS !== 'web' && (min === undefined || min < 0);
   const opts = { min: lo, max: hi, step: 10 ** -decimals, start: Math.min(hi, Math.max(lo, 0)), decimals };
   const show = (v: number | null) => (v === null ? '' : String(v));
   const [draft, setDraft] = useState(show(value));
@@ -32,7 +39,6 @@ export function NumberInput({ question, value, onChange }: Props) {
   const read = () => {
     const n = parseLooseNumber(draft, decimals);
     if (n === null) return null;
-    const f = 10 ** decimals;
     return Math.min(hi, Math.max(lo, Math.round(n * f) / f));
   };
 
@@ -77,7 +83,7 @@ export function NumberInput({ question, value, onChange }: Props) {
         testID="number-input"
         dense
         mode="outlined"
-        keyboardType="decimal-pad"
+        keyboardType={signed ? 'numeric' : 'decimal-pad'}
         style={{ flex: 1, textAlign: 'center' }}
         value={draft}
         onChangeText={(text) => {

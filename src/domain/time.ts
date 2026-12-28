@@ -40,12 +40,14 @@ export function averageTime(minutes: number[]): string | null {
   return minutesToTime(u.reduce((a, b) => a + b, 0) / u.length);
 }
 
-/** dateFromTime is a local Date at HH:MM (22:00 when unset), for a native clock dialog. */
-export function dateFromTime(t: string | null, base: Date = new Date()): Date {
+/**
+ * dateFromTime is a local Date at HH:MM (22:00 when unset), for a native clock
+ * dialog. The day is fixed, not today: on the day the clocks go forward an hour
+ * of times does not exist, and the dialog would show and return another one.
+ */
+export function dateFromTime(t: string | null): Date {
   const m = t === null ? 22 * 60 : timeToMinutes(t);
-  const d = new Date(base);
-  d.setHours(Math.floor(m / 60), m % 60, 0, 0);
-  return d;
+  return new Date(2026, 0, 15, Math.floor(m / 60), m % 60);
 }
 
 /** timeFromDate reads a Date's local hour and minute back as HH:MM. */

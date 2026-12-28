@@ -84,7 +84,7 @@ describe('links', () => {
   test('a ticked symptom is told as how likely it is', () => {
     const fs = run(60, [ex, (i) => F[i]!], [sym, (i) => (F[i]! ? i % 5 !== 0 : i % 11 === 0) ? ['Headache'] : []]);
     const f = fs.find((x) => x.outcome.option === 'Headache' && x.kind === 'link')!;
-    expect(f.headline).toMatch(/^“Headache” is \d+(\.\d)?× as likely on Exercise days$/);
+    expect(f.headline).toMatch(/^Symptoms “Headache” is \d+(\.\d)?× as likely on Exercise days$/);
     expect(f.detail).toMatch(/^\d+% vs \d+% otherwise/);
   });
   test('something that applies because of yesterday says so', () => {
@@ -218,6 +218,23 @@ test('pure noise rarely produces a finding, with every detector looking', () => 
     if (fs.length > 0) hits++;
   }
   expect(hits).toBeLessThanOrEqual(30);
+});
+
+test('a favourite slider value and rarely ticked options do not look like evidence', () => {
+  const options = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const rare: Question = { ...sym, config: { options, allowOther: true } };
+  let hits = 0;
+  for (let seed = 1; seed <= 100; seed++) {
+    const rnd = mulberry32(seed * 7919);
+    const d = span(200);
+    const answers = d.flatMap((date) => [
+      { date, questionId: mood.id, value: rnd() < 0.7 ? 7 : 3 + Math.floor(rnd() * 3), updated: 'T' },
+      { date, questionId: rare.id, value: options.filter(() => rnd() < 0.05), updated: 'T' },
+      { date, questionId: ex.id, value: rnd() < 0.5, updated: 'T' },
+    ]);
+    if (found(findPatterns([mood, rare, ex], answers, d)).length > 0) hits++;
+  }
+  expect(hits).toBeLessThanOrEqual(10);
 });
 
 test('a large history stays fast', () => {

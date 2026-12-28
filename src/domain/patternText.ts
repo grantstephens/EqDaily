@@ -7,10 +7,10 @@ export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thurs
 
 export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** What a series is called in a sentence: an option goes by its own name. */
-export const nameOf = (s: Subject): string => (s.option === undefined ? s.label : `“${s.option}”`);
+/** What a series is called in a sentence. Questions can share option names, so an option comes with its question. */
+export const nameOf = (s: Subject): string => (s.option === undefined ? s.label : `${s.label} “${s.option}”`);
 
-/** "Exercise", "“Headache”", "later Bedtime", "higher Water". */
+/** "Exercise", "Symptoms “Headache”", "later Bedtime", "higher Water". */
 export function shortName(c: Condition): string {
   if (!c.high) return nameOf(c);
   return `${c.source === 'time' ? 'later' : 'higher'} ${c.label}`;

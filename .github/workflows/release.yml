@@ -304,8 +304,7 @@ jobs:
             # completely fresh checkout, so without this reset the second
             # split build here would patch values the first split build (or
             # the universal build, earlier in this same job) already
-            # changed, corrupting both the version-sed's match and the
-            # autolinking insert (which would otherwise duplicate).
+            # changed, corrupting the version-sed's match.
             git checkout -- app.json package.json
             rm -rf android
 
@@ -319,16 +318,12 @@ jobs:
               -e "/\"android\":\ {/a \"versionCode\":$SPLIT_CODE," \
               app.json
 
-            # F-Droid's recipe forces every native module to build from
-            # source rather than consume a prebuilt AAR (its own scanner
-            # policy disallows shipping prebuilt binaries) - this workflow
-            # never had that constraint, so it never applied this patch,
-            # meaning its own build could link different (prebuilt)
-            # versions of native modules than F-Droid's from-source
-            # compilation. For these reference APKs specifically, matching
-            # F-Droid's own compilation inputs matters more than build
-            # speed, so this applies the identical patch.
-            sed -i -e '1a "expo":{"autolinking":{"android":{"buildFromSource":[".*"]}}},' package.json
+            # F-Droid does not allow prebuilt binaries, so every native
+            # module must be compiled from source on both sides rather than
+            # taken from a prebuilt AAR. package.json's
+            # expo.autolinking.android.buildFromSource does that. Checked
+            # here because losing it fails only later, in F-Droid's build.
+            node -e 'if (require("./package.json").expo?.autolinking?.android?.buildFromSource?.[0] !== ".*") { console.error("::error::package.json does not set expo.autolinking.android.buildFromSource"); process.exit(1); }'
 
             # The standalone "Retarget RN's gradle-plugin JDK requirement to
             # 21" step already patched node_modules once, for the whole job -

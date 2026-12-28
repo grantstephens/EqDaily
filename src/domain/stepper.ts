@@ -15,10 +15,15 @@ export function stepValue(current: number | null, dir: 1 | -1, o: StepOptions): 
   return Math.min(o.max, Math.max(o.min, next));
 }
 
-/** scaleStep is the +/- step: the configured one, else whole numbers or tenths. */
+/**
+ * scaleStep is the +/- step: the configured one, else 1, else a tenth of the
+ * range when it is narrow (0-1) or narrow and fractional.
+ */
 export function scaleStep(c: ScaleConfig): number {
   if (c.step !== undefined) return c.step;
-  return c.max - c.min >= 5 ? 1 : (c.max - c.min) / 10;
+  const range = c.max - c.min;
+  const whole = Number.isInteger(c.min) && Number.isInteger(c.max);
+  return range >= (whole ? 2 : 5) ? 1 : range / 10;
 }
 
 /**

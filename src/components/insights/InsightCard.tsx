@@ -13,23 +13,25 @@ import { LineChart } from '../charts/LineChart';
 
 interface Props { question: Question; summary: Summary; dates: string[]; yesStreak?: number; since?: string | null }
 
-function Body({ summary, dates, yesStreak, isScale, since }: { summary: Summary; dates: string[]; yesStreak?: number; isScale?: boolean; since?: string | null }) {
+function Body({ question, summary, dates, yesStreak, since }: Props) {
   // The calendar starts on your first day: earlier days were not skipped, you were not here yet.
   const calendar = since ? dates.filter((d) => d >= since) : dates;
   switch (summary.kind) {
     case 'numeric': {
       const { average, change, unit, points, axisMin, axisMax, overlay } = summary;
+      // An average of whole numbers still earns a decimal; finer questions keep their own precision.
+      const digits = question.type === 'number' ? Math.max(1, question.config.decimals) : 1;
       return (
         <View style={{ gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
-            <Text variant="headlineMedium">{average!.toFixed(1)}</Text>
+            <Text variant="headlineMedium">{average!.toFixed(digits)}</Text>
             {unit ? <Text>{unit}</Text> : null}
             {change !== null && (
-              <Text>{Number(Math.abs(change).toFixed(1)) === 0 ? 'no change' : `${change > 0 ? '▲' : '▼'} ${Math.abs(change).toFixed(1)}`}</Text>
+              <Text>{Number(Math.abs(change).toFixed(digits)) === 0 ? 'no change' : `${change > 0 ? '▲' : '▼'} ${Math.abs(change).toFixed(digits)}`}</Text>
             )}
           </View>
-          <LineChart points={points} dates={dates} axisMin={axisMin} axisMax={axisMax} overlay={overlay} />
-          {isScale && dates.length >= HEATMAP_MIN_DAYS && (
+          <LineChart points={points} dates={dates} axisMin={axisMin} axisMax={axisMax} overlay={overlay} yLabel={(v) => String(Number(v.toFixed(digits)))} />
+          {question.type === 'scale' && dates.length >= HEATMAP_MIN_DAYS && (
             <Heatmap dates={calendar} min={axisMin} max={axisMax} values={new Map(points.map((p) => [p.date, p.value]))} />
           )}
         </View>
@@ -92,7 +94,7 @@ export function InsightCard({ question, summary, dates, yesStreak, since }: Prop
       <Card.Content style={{ gap: 8 }}>
         <Text variant="titleMedium">{question.label}</Text>
         <Text variant="labelSmall">{`${answered} of ${total} days answered`}</Text>
-        {answered === 0 ? <Text>No answers in this period.</Text> : <Body summary={summary} dates={dates} yesStreak={yesStreak} since={since} isScale={question.type === 'scale'} />}
+        {answered === 0 ? <Text>No answers in this period.</Text> : <Body question={question} summary={summary} dates={dates} yesStreak={yesStreak} since={since} />}
       </Card.Content>
     </Card>
   );

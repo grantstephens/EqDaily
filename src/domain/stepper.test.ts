@@ -21,7 +21,15 @@ describe('stepValue', () => {
 describe('scaleStep', () => {
   test('uses the configured step', () => { expect(scaleStep({ min: 0, max: 10, step: 0.5 })).toBe(0.5); });
   test('whole steps for wide scales', () => { expect(scaleStep({ min: 1, max: 10 })).toBe(1); });
-  test('tenths for narrow scales', () => { expect(scaleStep({ min: 0, max: 1 })).toBeCloseTo(0.1); });
+  test('whole steps for a narrow whole-number scale, so 1-5 can record 2 and 4', () => {
+    expect(scaleStep({ min: 1, max: 5 })).toBe(1);
+    expect(scaleStep({ min: 1, max: 4 })).toBe(1);
+    expect(scaleStep({ min: 0, max: 2 })).toBe(1);
+  });
+  test('tenths for 0-1 and narrow fractional scales', () => {
+    expect(scaleStep({ min: 0, max: 1 })).toBeCloseTo(0.1);
+    expect(scaleStep({ min: 0.5, max: 3.5 })).toBeCloseTo(0.3);
+  });
 });
 
 describe('stepTime', () => {

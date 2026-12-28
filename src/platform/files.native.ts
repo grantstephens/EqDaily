@@ -31,6 +31,10 @@ export async function pickBundle(): Promise<PickedFile | null> {
 }
 
 export async function saveBundle(name: string, bytes: Uint8Array): Promise<string> {
+  // The share sheet is the only way out of the app's private cache, so without it nothing is saved.
+  if (!(await Sharing.isAvailableAsync())) {
+    throw new Error('This device has no way to share files, so the backup could not be saved.');
+  }
   const file = new File(Paths.cache, name);
   // create() throws if the file already exists, and an export a minute after
   // the last one has the same dated name.
@@ -38,11 +42,6 @@ export async function saveBundle(name: string, bytes: Uint8Array): Promise<strin
   file.create();
   file.writeSync(bytes);
 
-  if (!(await Sharing.isAvailableAsync())) {
-    // No share target at all. The file is written and named; say so rather
-    // than pretending nothing happened.
-    return name;
-  }
   await Sharing.shareAsync(file.uri, {
     mimeType: 'application/zip',
     dialogTitle: 'Export your answers',

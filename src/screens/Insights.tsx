@@ -11,7 +11,7 @@ import { StatsStrip } from '../components/insights/StatsStrip';
 import { garminSummary, insightSeries, type GarminChartSummary } from '../domain/garminSeries';
 import { useGarmin } from '../GarminContext';
 import type { JournalDate } from '../domain/date';
-import { findPatterns, type PatternsResult } from '../domain/patterns';
+import { patternSteps, type PatternsResult } from '../domain/patterns';
 import type { Question } from '../domain/question';
 import { currentStreak, longestStreak, yesStreak } from '../domain/streaks';
 import { weeklySummary, type WeeklySummary } from '../domain/weekly';
@@ -30,15 +30,20 @@ const RANGES: { value: string; label: string; spoken: string; choice: RangeChoic
   { value: 'all', label: 'All', spoken: 'All time', choice: 'all' },
 ];
 
+/** How long Patterns may hold the JS thread before touches and typing get a turn. */
+const SLICE_MS = 12;
+
 /** Insights: per-question graphs and summaries over a chosen window. */
 export function InsightsScreen() {
   const tracker = useTracker();
-  const { store, now, revision } = tracker;
-  const answersVersion = useFocusedValue(tracker.answersVersion);
+  const { store, now } = tracker;
   const garmin = useGarmin();
   const controller = garmin?.controller ?? null;
   const gSnap = garmin?.snapshot ?? null;
-  const end = useToday(now);
+  // Everything that makes the screen read and work it all out again waits until the tab is looked at.
+  const { end, revision, answersVersion, dataVersion } = useFocusedValue({
+    end: useToday(now), revision: tracker.revision, answersVersion: tracker.answersVersion, dataVersion: gSnap?.dataVersion,
+  });
   const [range, setRange] = useState<RangeChoice>(30);
   const [state, setState] = useState<{ cards: CardData[]; dates: JournalDate[]; empty: boolean; first: JournalDate | null; patterns: PatternsResult; streak: { current: number; best: number }; week: WeeklySummary; yes: Map<number, number>; garmin: GarminChartSummary[] } | null>(null);
 
@@ -60,9 +65,21 @@ export function InsightsScreen() {
         const gFrom = first !== null && first < from ? first : from;
         const gRows = controller && gSnap ? await store.garminBetween(gFrom, end) : [];
         const gSeries = gSnap ? insightSeries(gRows, gSnap.settings.metrics) : [];
-        const key = `${end} ${revision} ${answersVersion} ${gSnap?.dataVersion}`;
+        if (cancelled) return;
+        const key = `${end} ${revision} ${answersVersion} ${dataVersion}`;
         if (found.current?.key !== key) {
-          found.current = { key, patterns: findPatterns(questions, answers, rangeDates(end, 'all', first), gSeries) };
+          const steps = patternSteps(questions, answers, rangeDates(end, 'all', first), gSeries);
+          let started = Date.now();
+          let step = steps.next();
+          while (!step.done) {
+            if (Date.now() - started >= SLICE_MS) {
+              await new Promise((resolve) => setTimeout(resolve, 0));
+              if (cancelled) return;
+              started = Date.now();
+            }
+            step = steps.next();
+          }
+          found.current = { key, patterns: step.value };
         }
         const { patterns } = found.current;
         const gSummaries = gSeries.map((s) => garminSummary(s, dates, prev)).filter((g) => g.points.length > 0);
@@ -81,7 +98,7 @@ export function InsightsScreen() {
       }
     })();
     return () => { cancelled = true; };
-  }, [store, end, range, revision, answersVersion, controller, gSnap?.dataVersion]);
+  }, [store, end, range, revision, answersVersion, controller, dataVersion]);
 
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>

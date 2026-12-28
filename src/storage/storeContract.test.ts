@@ -27,7 +27,7 @@ test('IndexedDbStore skips Garmin readings in an import (a backup made on Androi
     { date: '2026-10-01', metric: 'steps' as const, value: 9000, complete: true },
     { date: '2026-10-02', metric: 'steps' as const, value: 1, complete: true },
   ];
-  const r = await store.applyImport({ newQuestions: [], answers: [], garmin }, true);
+  const r = await store.applyImport({ newQuestions: [], updatedQuestions: [], answers: [], garmin }, true);
   expect(r).toMatchObject({ garminAdded: 0, garminSkipped: 2 });
   expect(await store.garminBetween('2000-01-01', '2100-01-01')).toEqual([]);
   await store.close();

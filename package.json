@@ -50,6 +50,13 @@
   },
   "license": "GPL-3.0-or-later",
   "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          ".*"
+        ]
+      }
+    },
     "install": {
       "exclude": [
         "typescript"

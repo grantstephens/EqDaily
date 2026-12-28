@@ -38,7 +38,8 @@ export function TodayScreen() {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [totalQuestions, setTotalQuestions] = useState(0);
   const [onboarded, setOnboardedState] = useState(true);
-  const [answers, setAnswers] = useState<Map<number, AnswerValue>>(new Map());
+  // The day travels with its answers: until they match the day on screen, no input may render or save.
+  const [answers, setAnswers] = useState<{ date: JournalDate | null; values: Map<number, AnswerValue> }>({ date: null, values: new Map() });
   const [usage, setUsage] = useState<Record<number, OptionUsage[]>>({});
   const garmin = useGarmin();
   const controller = garmin?.controller ?? null;
@@ -53,7 +54,7 @@ export function TodayScreen() {
       if (dateRef.current === d) {
         const next = new Map(rows.map((a) => [a.questionId, a.value] as const));
         answersRef.current = next;
-        setAnswers(next);
+        setAnswers({ date: d, values: next });
       }
     } catch (e) {
       await notify('Could not load answers', message(e));
@@ -119,7 +120,7 @@ export function TodayScreen() {
       if (value === null) next.delete(q.id);
       else next.set(q.id, value);
       answersRef.current = next;
-      setAnswers(next);
+      setAnswers({ date: d, values: next });
       answered = questions.filter((x) => next.has(x.id)).length;
     }
     try {
@@ -139,7 +140,8 @@ export function TodayScreen() {
   if (!loaded) return <ActivityIndicator style={{ marginTop: 32 }} />;
   if (totalQuestions === 0 && !onboarded) return <SetupGuide />;
 
-  const answered = questions.filter((q) => answers.has(q.id)).length;
+  const answersReady = answers.date === date;
+  const answered = questions.filter((q) => answers.values.has(q.id)).length;
   const isToday = date >= todayDate;
 
   const garminLines = snap ? todayLines(garminRows.filter((r) => r.date === date), snap.settings.metrics) : [];
@@ -156,19 +158,19 @@ export function TodayScreen() {
         <Text variant="titleMedium">{displayDate(date)}</Text>
         <Button testID="date-next" accessibilityLabel="Next day" compact {...touchButton} disabled={isToday} onPress={() => setDate(addDays(date, 1))}>›</Button>
       </View>
-      {questions.length > 0 && <Text style={{ textAlign: 'center' }}>{`${answered} of ${questions.length} answered`}</Text>}
+      {answersReady && questions.length > 0 && <Text style={{ textAlign: 'center' }}>{`${answered} of ${questions.length} answered`}</Text>}
       {totalQuestions === 0 && <Text>No questions yet — add some in Settings → Questions.</Text>}
       {totalQuestions > 0 && questions.length === 0 && (
         <Text>All your questions are archived. Restore one in Settings → Questions.</Text>
       )}
-      {questions.map((q, i) => (
+      {answersReady && questions.map((q, i) => (
         // Keyed by date too, so a pending text edit flushes into the day it was typed on.
         <Card key={`${date}:${q.id}`}>
           <Card.Content style={{ gap: 8 }}>
             <Text variant="titleMedium">{q.label}</Text>
             <AnswerInput
               question={q}
-              value={answers.get(q.id) ?? null}
+              value={answers.values.get(q.id) ?? null}
               onChange={(v) => save(date, q, v)}
               optionUsage={usage[q.id] ?? []}
               isLast={i === questions.length - 1}

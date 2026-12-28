@@ -30,7 +30,8 @@ prepare-release: ## Write+commit fdroid-version.txt + F-Droid changelogs for TAG
 	@test -n "$(TAG)" || (echo "Usage: make prepare-release TAG=v1.0.1 CHANGELOG=path/to/notes.txt" && exit 1)
 	@test -n "$(CHANGELOG)" || (echo "Usage: make prepare-release TAG=v1.0.1 CHANGELOG=path/to/notes.txt" && exit 1)
 	@test -f "$(CHANGELOG)" || (echo "$(CHANGELOG): no such file - write the release notes first" && exit 1)
-	@eval "$$(tools/compute-version.sh $(TAG))"; \
+	@vars=$$(tools/compute-version.sh "$(TAG)") || exit 1; \
+	eval "$$vars"; \
 	printf 'versionName=%s\nversionCode=%s\n' "$$versionName" "$$versionCode" > fdroid-version.txt; \
 	v7a=$$(( versionCode * 10 + 1 )); \
 	v8a=$$(( versionCode * 10 + 2 )); \

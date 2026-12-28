@@ -31,6 +31,6 @@ describe('describeOutcome', () => {
     expect(describeOutcome(base)).toBe('Garmin data is up to date.');
     expect(describeOutcome({ ...base, aborted: 'network' })).toBe(describeFailure('network'));
     expect(describeOutcome({ ...base, groupsOk: ['sleep', 'steps'], groupsFailed: [{ group: 'hydration', kind: 'forbidden' }] }))
-      .toBe("Synced 2 of 3 Garmin data types. Garmin wouldn't share some of this data with your key.");
+      .toBe("Synced 2 of 3 Garmin data types. Not synced: Hydration. Garmin wouldn't share some of this data with your key.");
   });
 });

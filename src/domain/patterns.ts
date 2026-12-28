@@ -1,6 +1,6 @@
 import type { JournalDate } from './date';
 import type { GarminSeries } from './garminSeries';
-import { MIN_PAIRED } from './patternCompare';
+import { MIN_PAIRED, RATES } from './patternCompare';
 import { DETECTORS, type Candidate, type FindingKind, type Story } from './patternDetectors';
 import { stepUp } from './patternStats';
 import { buildTracks } from './patternTracks';
@@ -9,11 +9,6 @@ import type { Answer, Question } from './question';
 export type { FindingKind } from './patternDetectors';
 export type { Bar } from './patternText';
 
-/**
- * False-discovery rates, applied to each detector on its own so a chatty one cannot drown the others. Every extra
- * detector is another chance of a fluke, so the plain link gets the larger share and the rest split a smaller one.
- */
-const RATES = { link: { solid: 0.015, hint: 0.04 }, other: { solid: 0.005, hint: 0.012 } };
 export const MAX_FINDINGS = 8;
 
 export interface Finding extends Story {
@@ -79,18 +74,19 @@ function choose(pool: Scored[]): Scored[] {
 }
 
 /**
- * findPatterns looks through everything answered over `dates` (consecutive days, ending today) with every detector,
+ * patternSteps looks through everything answered over `dates` (consecutive days, ending today) with every detector,
  * keeps what survives the correction for how much was tried, and returns a varied handful. Association, never cause.
+ * A long history takes a while: it yields between short pieces of work so a screen can stay responsive or give up.
  */
-export function findPatterns(
+export function* patternSteps(
   questions: Question[], answers: Answer[], dates: readonly JournalDate[], garmin: readonly GarminSeries[] = [],
-): PatternsResult {
+): Generator<void, PatternsResult> {
   const tracks = buildTracks(questions, answers, dates, garmin);
   if (tracks.answeredDays < MIN_PAIRED) return { status: 'insufficient' };
 
   const pool: Scored[] = [];
   for (const detect of DETECTORS) {
-    const { candidates, tests } = detect(tracks);
+    const { candidates, tests } = yield* detect(tracks);
     const ps = candidates.map((c) => c.p);
     const rate = candidates[0]?.kind === 'link' ? RATES.link : RATES.other;
     const hint = stepUp(ps, tests, rate.hint);
@@ -117,4 +113,12 @@ export function findPatterns(
   });
   findings.sort((a, b) => (b.finding.today ? 1.3 : 1) * b.score - (a.finding.today ? 1.3 : 1) * a.score);
   return { status: 'found', findings: findings.map((f) => f.finding) };
+}
+
+/** findPatterns runs patternSteps in one go. */
+export function findPatterns(...args: Parameters<typeof patternSteps>): PatternsResult {
+  const steps = patternSteps(...args);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
 }

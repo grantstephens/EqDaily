@@ -101,6 +101,20 @@ export class IndexedDbStore implements Store {
     return full;
   }
 
+  /** Shared by updateQuestion and applyImport. */
+  private async replaceQuestion(tx: IDBTransaction, id: number, next: NewQuestion): Promise<Question> {
+    const old = await this.questionById(tx, id);
+    const err = validateQuestion(next);
+    if (err) throw new Error(err);
+    await this.assertUnique(tx, next, id);
+    const answered = (await promisify(tx.objectStore(A).index('byQuestion').count(IDBKeyRange.only(id)))) > 0;
+    const locked = lockViolation(old, next, answered);
+    if (locked) throw new Error(locked);
+    const full = { ...normalizeQuestion(next), id, sort: old.sort, archivedAt: old.archivedAt, created: old.created } as Question;
+    await promisify(tx.objectStore(Q).put(full));
+    return full;
+  }
+
   private async writeAnswer(tx: IDBTransaction, q: Question, date: JournalDate, value: AnswerValue | null, updated: string): Promise<void> {
     const as = tx.objectStore(A);
     const us = tx.objectStore(U);
@@ -131,15 +145,7 @@ export class IndexedDbStore implements Store {
 
   updateQuestion(id: number, next: NewQuestion, hideOptions: string[] = []): Promise<Question> {
     return this.run([Q, A, U], 'readwrite', async (tx) => {
-      const old = await this.questionById(tx, id);
-      const err = validateQuestion(next);
-      if (err) throw new Error(err);
-      await this.assertUnique(tx, next, id);
-      const answered = (await promisify(tx.objectStore(A).index('byQuestion').count(IDBKeyRange.only(id)))) > 0;
-      const locked = lockViolation(old, next, answered);
-      if (locked) throw new Error(locked);
-      const full = { ...normalizeQuestion(next), id, sort: old.sort, archivedAt: old.archivedAt, created: old.created } as Question;
-      await promisify(tx.objectStore(Q).put(full));
+      const full = await this.replaceQuestion(tx, id, next);
       const usage = tx.objectStore(U);
       for (const option of hideOptions) {
         const cur = (await promisify(usage.get([id, option]))) as UsageRec | undefined;
@@ -220,6 +226,7 @@ export class IndexedDbStore implements Store {
     return this.run([Q, A, U], 'readwrite', async (tx) => {
       const keyToId = new Map<string, number>();
       for (const n of plan.newQuestions) keyToId.set(n.key, (await this.insertQuestion(tx, n.question, n.archivedAt)).id);
+      for (const u of plan.updatedQuestions) await this.replaceQuestion(tx, u.id, u.question);
       // The web build has no Garmin storage (see garminBetween): readings in a backup made on Android are skipped, and counted.
       const counts: ImportCounts = { questionsAdded: plan.newQuestions.length, answersAdded: 0, answersSkipped: 0, garminAdded: 0, garminSkipped: plan.garmin.length };
       for (const a of plan.answers) {

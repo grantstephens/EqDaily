@@ -1,7 +1,7 @@
 import type { PickedFile } from './files';
 
 export function pickBundle(): Promise<PickedFile | null> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.zip,application/zip';
@@ -13,7 +13,7 @@ export function pickBundle(): Promise<PickedFile | null> {
       }
       file.arrayBuffer().then(
         (buf) => resolve({ name: file.name, bytes: new Uint8Array(buf) }),
-        () => resolve(null),
+        reject,
       );
     };
     // Without this a dismissed picker never resolves, and Settings stays busy.

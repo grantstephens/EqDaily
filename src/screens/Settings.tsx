@@ -65,7 +65,12 @@ export function SettingsScreen() {
     try {
       const bytes = await exportBundle(store);
       const name = await saveBundle(exportFileName(today(now())), bytes);
-      await notify('Export ready', `${name} — keep it somewhere safe. You can import it back here at any time.`);
+      if (Platform.OS === 'web') {
+        await notify('Export ready', `${name} — keep it somewhere safe. You can import it back here at any time.`);
+      } else {
+        // Android does not say whether the share sheet was used or dismissed.
+        await notify('Check your backup', `If you chose where to save ${name}, your backup is there. If you closed the share sheet, nothing was saved.`);
+      }
     } catch (e) {
       await notify('Export failed', message(e));
     } finally {
@@ -134,7 +139,7 @@ export function SettingsScreen() {
         />
       </View>
       <Text variant="bodySmall">
-        Off by default. When on, EqDaily tells a self-hosted counter which screen you opened — screen names only. Never your questions, answers or dates, and nothing else leaves your device.
+        Off by default. When on, EqDaily tells a self-hosted counter which screen you opened — screen names only. It never includes your questions, answers or dates.
       </Text>
 
       <GarminSection />

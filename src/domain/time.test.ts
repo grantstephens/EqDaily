@@ -38,11 +38,19 @@ describe('averageTime', () => {
 describe('clock dialog conversion', () => {
   const { dateFromTime, timeFromDate } = require('./time');
   test('a time becomes a local Date at that hour and minute', () => {
-    const d = dateFromTime('07:05', new Date(2026, 9, 8, 15, 30));
-    expect([d.getHours(), d.getMinutes(), d.getDate()]).toEqual([7, 5, 8]);
+    const d = dateFromTime('07:05');
+    expect([d.getHours(), d.getMinutes()]).toEqual([7, 5]);
+  });
+  test('a time skipped by today\'s clock change still opens as itself', () => {
+    jest.useFakeTimers({ now: new Date(2026, 2, 8, 12) }); // Los Angeles skips 02:00-03:00 on this day
+    try {
+      expect(timeFromDate(dateFromTime('02:30'))).toBe('02:30');
+    } finally {
+      jest.useRealTimers();
+    }
   });
   test('null starts the dialog at 22:00', () => {
-    const d = dateFromTime(null, new Date(2026, 9, 8));
+    const d = dateFromTime(null);
     expect([d.getHours(), d.getMinutes()]).toEqual([22, 0]);
   });
   test('a Date reads back as zero-padded HH:MM from its local fields', () => {
