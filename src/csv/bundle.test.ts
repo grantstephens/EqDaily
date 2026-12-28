@@ -52,6 +52,29 @@ test('answers attach to an existing archived question instead of duplicating it'
   await importBundle(s, bytes, true);
   expect((await s.listQuestions({ includeArchived: true })).filter((q) => q.label === 'Old')).toHaveLength(1);
 });
+describe('importing into a question with a different range', () => {
+  const withMood = async (min: number, max: number, value?: number) => {
+    const s = await open();
+    const q = await s.addQuestion({ label: 'Mood', type: 'scale', config: { min, max }, hideFromInsights: false });
+    if (value !== undefined) await s.setAnswer('2026-10-01', q.id, value);
+    return { s, id: q.id };
+  };
+  test('an unanswered question takes the range of the backup, so its answers keep their meaning', async () => {
+    const backup = await exportBundle((await withMood(0, 5, 0)).s);
+    const { s, id } = await withMood(1, 10);
+    expect(await importBundle(s, backup, false)).toMatchObject({ errors: [], questionsAdded: 0, answersAdded: 1 });
+    expect((await s.listQuestions())[0]).toMatchObject({ id, config: { min: 0, max: 5 } });
+    expect((await s.getAnswers('2026-10-01'))[0]!.value).toBe(0);
+  });
+  test('an answered question reports a conflict at its questions.csv row, and nothing is written', async () => {
+    const backup = await exportBundle((await withMood(1, 5, 5)).s);
+    const { s } = await withMood(1, 10, 9);
+    const r = await importBundle(s, backup, true);
+    expect(r.errors).toHaveLength(1);
+    expect(formatRowError(r.errors[0]!)).toMatch(/^questions\.csv row 2: "Mood" already has answers/);
+    expect((await s.getAnswers('2026-10-01'))[0]!.value).toBe(9);
+  });
+});
 test('exportFileName', () => { expect(exportFileName('2026-10-05')).toBe('eqdaily-2026-10-05.zip'); });
 
 describe('malformed input aborts with nothing written', () => {
@@ -83,6 +106,14 @@ describe('malformed input aborts with nothing written', () => {
     expect(formatRowError(r.errors[0]!)).toMatch(/^answers\.csv row 3: /);
     expect(r.answersAdded).toBe(0);
     expect(await s.listQuestions({ includeArchived: true })).toEqual([]);
+  });
+  test('a blank text answer is an error, and does not delete the stored answer', async () => {
+    const s = await open();
+    const note = await s.addQuestion({ label: 'Note', type: 'text', config: { multiline: false, showFrequent: false }, hideFromInsights: false });
+    await s.setAnswer('2026-10-01', note.id, 'keep me');
+    const r = await importBundle(s, zip(`${H}2026-10-01,Note,text,,${T}\n`, Q), true);
+    expect(r.errors.map(formatRowError)).toEqual(['answers.csv row 2: cannot read value "" as text']);
+    expect((await s.getAnswers('2026-10-01'))[0]!.value).toBe('keep me');
   });
   test('unknown header column rejected by name', async () => {
     const r = await importBundle(await open(), zip('date,question,type,value,updated,extra\n', Q), false);
@@ -152,7 +183,7 @@ describe('Garmin data in the backup', () => {
     const r = await importBundle(await open(), await exportBundle(await seeded()), false);
     expect(r).toMatchObject({ errors: [], questionsAdded: 4, garminAdded: 0, garminSkipped: 0 });
   });
-  test('existing readings are kept unless Overwrite; Overwrite replaces the value but never un-finishes a finished day', async () => {
+  test('existing readings are kept unless Overwrite; Overwrite never replaces a finished day with a partial one', async () => {
     const backup = await exportBundle(await withGarmin());
     const target = await open();
     await target.applyGarminFetch({ group: 'steps', through: '2026-10-02', rows: [
@@ -160,10 +191,10 @@ describe('Garmin data in the backup', () => {
     ] });
     expect(await importBundle(target, backup, false)).toMatchObject({ errors: [], garminAdded: 2, garminSkipped: 2 });
     expect((await all(target)).filter((r) => r.metric === 'steps').map((r) => r.value)).toEqual([999, 5000]);
-    expect(await importBundle(target, backup, true)).toMatchObject({ errors: [], garminAdded: 4, garminSkipped: 0 });
+    expect(await importBundle(target, backup, true)).toMatchObject({ errors: [], garminAdded: 3, garminSkipped: 1 });
     const steps = (await all(target)).filter((r) => r.metric === 'steps');
-    expect(steps.map((r) => r.value)).toEqual([123456, 2100]);
-    expect(steps[1]!.complete).toBe(true); // the backup's partial 2 Oct row did not un-finish the stored one
+    expect(steps.map((r) => r.value)).toEqual([123456, 5000]); // the backup's 2 Oct row is partial
+    expect(steps[1]!.complete).toBe(true);
   });
   test('a repeated (date, metric) in garmin.csv: the last row wins', async () => {
     const base = await exportBundle(await seeded());

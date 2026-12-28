@@ -1,6 +1,7 @@
 import { toUtcTime, type JournalDate } from './date';
 import type { GarminSeries } from './garminSeries';
-import type { Answer, Question, QuestionType } from './question';
+import type { Answer, Question, QuestionType, ScaleConfig } from './question';
+import { scaleStep } from './stepper';
 import { timeToMinutes, unwrapTimes } from './time';
 
 /** An option needs this many days before it is worth comparing. */
@@ -82,6 +83,10 @@ const median = (xs: number[]): number => {
   return s.length % 2 === 1 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
 };
 
+/** Decimals for an average of slider answers: at least one, and as many as its step has. */
+const scaleDecimals = (c: ScaleConfig): number =>
+  Math.max(1, String(Number(scaleStep(c).toFixed(4))).split('.')[1]?.length ?? 0);
+
 /** Above its own median, or at-or-above it when that splits the days closer to half and half (ties at the median). */
 function highCondition(track: Track): Condition | null {
   const values = [...track.y].filter((v) => !Number.isNaN(v));
@@ -154,11 +159,11 @@ export function buildTracks(
         addEvent(out, { ...who, source: 'yesno' }, mine.map(([i, v]) => [i, v === true]));
         break;
       case 'scale':
-        addSeries(out, { ...who, source: 'scale', kind: 'number', decimals: 1, scale: q.config },
+        addSeries(out, { ...who, source: 'scale', kind: 'number', decimals: scaleDecimals(q.config), scale: q.config },
           mine.map(([i, v]) => [i, v as number]));
         break;
       case 'number':
-        addSeries(out, { ...who, source: 'number', kind: 'number', unit: q.config.unit, decimals: 1 },
+        addSeries(out, { ...who, source: 'number', kind: 'number', unit: q.config.unit, decimals: Math.max(1, q.config.decimals) },
           mine.map(([i, v]) => [i, v as number]));
         break;
       case 'time': {

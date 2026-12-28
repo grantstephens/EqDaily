@@ -1,16 +1,17 @@
 import { parseRfc3339, tryParseDate, type JournalDate } from './date';
-import { GARMIN_DEFAULT_TOGGLES, GARMIN_TOGGLES, type GarminToggle } from './garminMetrics';
+import { GARMIN_DEFAULT_TOGGLES, GARMIN_GROUPS, GARMIN_TOGGLES, type GarminGroup, type GarminToggle } from './garminMetrics';
 
 export interface GarminSettings {
   metrics: Record<GarminToggle, boolean>;
   autoSync: boolean;
-  lastAutoDate: JournalDate | null; // local date of the last SUCCESSFUL auto-sync
-  lastOkAt: string | null;          // RFC3339 UTC of the last fully successful sync (auto or manual)
+  lastAutoDate: JournalDate | null; // local date of the last SETTLED auto-sync (see syncSettled)
+  lastOkAt: string | null;          // RFC3339 UTC of the last sync that delivered data (see syncDelivered)
   needsKey: boolean;                // the last token call was rejected (401/403)
+  backfill: GarminGroup[];          // groups owed a full fetch because one of their metrics was switched on
 }
 
 export function defaultGarminSettings(): GarminSettings {
-  return { metrics: { ...GARMIN_DEFAULT_TOGGLES }, autoSync: true, lastAutoDate: null, lastOkAt: null, needsKey: false };
+  return { metrics: { ...GARMIN_DEFAULT_TOGGLES }, autoSync: true, lastAutoDate: null, lastOkAt: null, needsKey: false, backfill: [] };
 }
 
 /**
@@ -33,6 +34,8 @@ export function parseGarminSettings(raw: unknown): GarminSettings {
   if (typeof r.lastAutoDate === 'string') s.lastAutoDate = tryParseDate(r.lastAutoDate);
   if (typeof r.lastOkAt === 'string') s.lastOkAt = parseRfc3339(r.lastOkAt);
   if (typeof r.needsKey === 'boolean') s.needsKey = r.needsKey;
+  const b = r.backfill;
+  if (Array.isArray(b)) s.backfill = GARMIN_GROUPS.filter((g) => b.includes(g));
   return s;
 }
 

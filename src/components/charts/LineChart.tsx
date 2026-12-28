@@ -12,21 +12,19 @@ interface Props {
   axisMin: number;
   axisMax: number;
   height?: number;
-  yLabel?: (v: number) => string;
+  yLabel: (v: number) => string;
   /** Long-term baseline (dotted) and short-term trend (solid) drawn over the raw answers. */
   overlay?: TrendOverlay | null;
   /** false hides the raw answers: for 0/1 data a rolling rate says more than a row of dots at the top and bottom. */
   showAnswers?: boolean;
 }
 
-const defaultLabel = (v: number) => String(Number(v.toFixed(1)));
-
 /**
  * A line chart over a window of days. Skipped days leave gaps, not slopes. With an overlay the raw
  * answers step back (faint dots and hairline) so the 2-week trend can lead, and a dotted line marks
  * the long-term average. The trend is an estimate, so it runs unbroken across skipped days.
  */
-export function LineChart({ points, dates, axisMin, axisMax, height = 120, yLabel = defaultLabel, overlay = null, showAnswers = true }: Props) {
+export function LineChart({ points, dates, axisMin, axisMax, height = 120, yLabel, overlay = null, showAnswers = true }: Props) {
   const theme = useTheme();
   const [width, setWidth] = useState(0);
   const color = theme.colors.primary;

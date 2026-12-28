@@ -79,25 +79,40 @@ export function varianceOf(m: Moments): number {
   return v <= 1e-12 * (m.squares / m.n) ? 0 : v;
 }
 
-export interface Welch { t: number; df: number; d: number }
+export interface Contrast { t: number; df: number; d: number }
 
 /**
- * welch compares the means of two groups (a minus b). `d` is Cohen's d with the pooled SD. Null when either group
- * has fewer than two values or when neither group varies at all (nothing to compare against). The p-value is left
- * to tTwoSidedP, so callers only pay for it once the effect is worth it.
+ * contrast tests a weighted sum of group means against zero, each group with its own variance (Welch). `d` is in
+ * pooled SDs. A handful of answers can agree by luck when a slider has a favourite value, so no group counts as less
+ * variable than all of them pooled. Null when a group has fewer than two values or when no group varies at all
+ * (nothing to compare against). The p-value is left to tTwoSidedP, so callers only pay for it once the effect is
+ * worth it.
  */
-export function welch(a: Moments, b: Moments): Welch | null {
-  if (a.n < 2 || b.n < 2) return null;
-  const va = varianceOf(a);
-  const vb = varianceOf(b);
-  if (va === 0 && vb === 0) return null;
-  const se2 = va / a.n + vb / b.n;
-  const diff = meanOf(a) - meanOf(b);
-  const t = diff / Math.sqrt(se2);
-  const df = se2 ** 2 / ((va / a.n) ** 2 / (a.n - 1) + (vb / b.n) ** 2 / (b.n - 1));
-  const pooled = Math.sqrt(((a.n - 1) * va + (b.n - 1) * vb) / (a.n + b.n - 2));
-  return { t, df, d: diff / pooled };
+export function contrast(groups: readonly Moments[], weights: readonly number[]): Contrast | null {
+  let squares = 0;
+  let spare = 0;
+  for (const g of groups) {
+    if (g.n < 2) return null;
+    squares += (g.n - 1) * varianceOf(g);
+    spare += g.n - 1;
+  }
+  if (squares === 0) return null;
+  const pooled = squares / spare;
+  let diff = 0;
+  let se2 = 0;
+  let spread = 0;
+  groups.forEach((g, k) => {
+    const w = weights[k]!;
+    const part = (w * w * Math.max(varianceOf(g), pooled)) / g.n;
+    diff += w * meanOf(g);
+    se2 += part;
+    spread += (part * part) / (g.n - 1);
+  });
+  return { t: diff / Math.sqrt(se2), df: (se2 * se2) / spread, d: diff / Math.sqrt(pooled) };
 }
+
+/** welch compares the means of two groups (a minus b). */
+export const welch = (a: Moments, b: Moments): Contrast | null => contrast([a, b], [1, -1]);
 
 /**
  * stepUp is the Benjamini-Hochberg threshold: of `tests` comparisons run, p-values at or below the returned value
@@ -139,11 +154,11 @@ export function stickiness(n: number, at: (i: number) => number): number {
 }
 
 /**
- * When two series both tend to repeat yesterday, their days are not separate pieces of evidence: this is how many
- * days it takes to be worth one (Bartlett). Never below 1.
+ * When two series both tend to repeat yesterday (an every-other-day habit does not count), their days are not separate pieces of evidence: this is how many
+ * days it takes to be worth one (Bartlett). Never below 1; capped, since a short series cannot tell 0.95 from 1.
  */
 export function inflation(a: number, b: number): number {
-  const r = Math.min(0.8, Math.max(0, a * b));
+  const r = Math.min(0.95, Math.max(0, a) * Math.max(0, b));
   return (1 + r) / (1 - r);
 }
 

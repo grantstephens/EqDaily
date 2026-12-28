@@ -3,9 +3,10 @@
 A daily check-in for Android and the web where **you** decide the questions. Answer them
 once a day, then see how your mood, habits and symptoms move over time.
 
-Everything lives on your device. No account, no sync. The only thing that can ever leave it
-is an anonymous "which screen was opened" count, and only if you switch that on in Settings.
-Export a backup any time and your data stays yours.
+Everything lives on your device, with no account. Your questions and answers never leave it.
+Two optional features use the network, both off until you switch them on in Settings: Garmin
+sync (Android), which fetches your wellness numbers with your own key, and an anonymous
+"which screen was opened" count. Export a backup any time and your data stays yours.
 
 Built with [React Native](https://reactnative.dev) (Expo), targeting Android and the web.
 
@@ -89,7 +90,7 @@ data, so it skips those rows and says how many. Your Garmin key is never in the 
 Your questions and answers never leave the device. There are two optional exceptions, both **off by default**:
 
 - **Anonymous usage** (Settings → Privacy → "Share anonymous usage"): EqDaily sends the name of the screen you opened (Today, Insights or Settings) and whether you're on web or Android to a self-hosted [Umami](https://umami.is) counter. No identifiers, no answers, no dates.
-- **Garmin sync** (Android only; Settings → Garmin): if you paste your own Garmin Personal API key, EqDaily asks Garmin (`personal.connectapi.garmin.com`) for the wellness numbers you switch on — sleep, resting heart rate, HRV, steps, stress, Body Battery, SpO2, weight and hydration — and shows them on Today and in Insights. It sends only your key and the dates it wants, never your questions or answers. The key is kept in Android's encrypted secure storage; the Garmin numbers stay on the device and are included in the backups you export (so treat a backup as health data), and you can disconnect at any time (keeping or deleting the stored Garmin data).
+- **Garmin sync** (Android only; Settings → Garmin): if you paste your own Garmin Personal API key, EqDaily asks Garmin (`personal.connectapi.garmin.com`) for the wellness numbers you switch on — sleep, resting heart rate, HRV, steps, stress, Body Battery, SpO2, weight and hydration — and shows them on Today and in Insights. It sends only your key and the dates it wants, never your questions or answers. The key is kept in Android's encrypted secure storage; the Garmin numbers stay on the device and are included in the backups you export (so treat a backup as health data), and you can disconnect, or delete the stored Garmin data, at any time.
 
 This is why the Android build declares the `INTERNET` permission, and the only thing it is used for.
 
@@ -113,6 +114,10 @@ when the tag has a `-beta`/`-rc` suffix). Install it directly, or point
 
 > Every release must be signed with the *same* key or existing users cannot upgrade without
 > uninstalling — which deletes their answers. Generate it once, back it up, never commit it.
+
+> Keep to one kind of APK. The per-ABI split APKs and the F-Droid build have higher version codes than
+> the universal APK, so Android refuses to replace them with a universal one. The only way across is to
+> uninstall, which deletes your answers: export a backup first, then import it afterwards.
 
 Before tagging, write the release notes to a file and run
 `make prepare-release TAG=v1.0.1 CHANGELOG=path/to/notes.txt`. It commits

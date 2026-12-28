@@ -246,6 +246,7 @@ export function runStoreContract(name: string, newStore: () => Promise<Store>): 
     describe('applyImport', () => {
       const plan = (answers: ImportPlan['answers'], extra = true): ImportPlan => ({
         newQuestions: extra ? [{ key: 'n1', question: yesno('Imported'), archivedAt: null }] : [],
+        updatedQuestions: [],
         answers,
         garmin: [],
       });
@@ -256,13 +257,13 @@ export function runStoreContract(name: string, newStore: () => Promise<Store>): 
         expect((await store.getAnswers('2026-10-01'))[0]).toMatchObject({ questionId: q!.id, value: true, updated: '2026-10-01T00:00:00Z' });
       });
       test('archived import stays archived', async () => {
-        await store.applyImport({ newQuestions: [{ key: 'a', question: yesno('Old'), archivedAt: '2026-01-01T00:00:00Z' }], answers: [], garmin: [] }, false);
+        await store.applyImport({ newQuestions: [{ key: 'a', question: yesno('Old'), archivedAt: '2026-01-01T00:00:00Z' }], updatedQuestions: [], answers: [], garmin: [] }, false);
         expect((await store.listQuestions({ includeArchived: true }))[0]!.archivedAt).toBe('2026-01-01T00:00:00Z');
       });
       test('skips existing answers unless overwrite', async () => {
         const q = await store.addQuestion(mood());
         await store.setAnswer('2026-10-01', q.id, 1);
-        const p: ImportPlan = { newQuestions: [], answers: [{ date: '2026-10-01', ref: { id: q.id }, value: 9, updated: '2026-10-01T00:00:00Z' }], garmin: [] };
+        const p: ImportPlan = { newQuestions: [], updatedQuestions: [], answers: [{ date: '2026-10-01', ref: { id: q.id }, value: 9, updated: '2026-10-01T00:00:00Z' }], garmin: [] };
         expect(await store.applyImport(p, false)).toMatchObject({ answersAdded: 0, answersSkipped: 1 });
         expect((await store.getAnswers('2026-10-01'))[0]!.value).toBe(1);
         expect(await store.applyImport(p, true)).toMatchObject({ answersAdded: 1, answersSkipped: 0 });
@@ -270,8 +271,23 @@ export function runStoreContract(name: string, newStore: () => Promise<Store>): 
       });
       test('imported checkbox answers feed option usage', async () => {
         const q = await store.addQuestion(sym());
-        await store.applyImport({ newQuestions: [], answers: [{ date: '2026-10-01', ref: { id: q.id }, value: ['Other'], updated: '2026-10-01T00:00:00Z' }], garmin: [] }, false);
+        await store.applyImport({ newQuestions: [], updatedQuestions: [], answers: [{ date: '2026-10-01', ref: { id: q.id }, value: ['Other'], updated: '2026-10-01T00:00:00Z' }], garmin: [] }, false);
         expect((await store.options(q.id)).map((x) => x.option)).toEqual(['Other']);
+      });
+      test('updates an unanswered question before writing its answers', async () => {
+        const q = await store.addQuestion(mood());
+        const next = mood({ config: { min: 0, max: 100 }, hideFromInsights: true } as Partial<NewQuestion>);
+        const answers = [{ date: '2026-10-01', ref: { id: q.id }, value: 80, updated: '2026-10-01T00:00:00Z' }];
+        await store.applyImport({ newQuestions: [], updatedQuestions: [{ id: q.id, question: next }], answers, garmin: [] }, false);
+        expect(await store.listQuestions()).toEqual([{ ...q, ...next }]);
+        expect((await store.getAnswers('2026-10-01'))[0]!.value).toBe(80);
+      });
+      test('an update that would re-range an answered question rejects', async () => {
+        const q = await store.addQuestion(mood());
+        await store.setAnswer('2026-10-01', q.id, 5);
+        const next = mood({ config: { min: 0, max: 100 } } as Partial<NewQuestion>);
+        await expect(store.applyImport({ newQuestions: [], updatedQuestions: [{ id: q.id, question: next }], answers: [], garmin: [] }, true)).rejects.toThrow(/min\/max/);
+        expect((await store.listQuestions())[0]!.config).toEqual({ min: 0, max: 10 });
       });
       test('is atomic: one bad answer leaves nothing behind', async () => {
         const q = await store.addQuestion(mood());
@@ -284,7 +300,7 @@ export function runStoreContract(name: string, newStore: () => Promise<Store>): 
         expect((await store.listQuestions()).map((x) => x.label)).toEqual(['Mood']);
       });
       test('unknown ref rejects', async () => {
-        await expect(store.applyImport({ newQuestions: [], answers: [{ date: '2026-10-01', ref: { key: 'nope' }, value: 1, updated: 'T' }], garmin: [] }, false)).rejects.toThrow();
+        await expect(store.applyImport({ newQuestions: [], updatedQuestions: [], answers: [{ date: '2026-10-01', ref: { key: 'nope' }, value: 1, updated: 'T' }], garmin: [] }, false)).rejects.toThrow();
       });
     });
   });

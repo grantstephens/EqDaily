@@ -1,8 +1,8 @@
 /**
  * parseLooseNumber reads what a person types into a number field: "1,000",
  * "2,5", "1.000,5". With both separators present the last one is the decimal
- * point. A lone comma is a thousands separator only for whole-number fields
- * and a well-formed group ("1,000"); otherwise it is a decimal comma.
+ * point. One kind alone separates thousands only for whole-number fields and
+ * well-formed groups ("1,000", "1.000"); otherwise it is the decimal point.
  * Returns null for anything that is not a plain number.
  */
 export function parseLooseNumber(text: string, decimals: number): number | null {
@@ -14,8 +14,10 @@ export function parseLooseNumber(text: string, decimals: number): number | null 
     const decimal = dot > comma ? '.' : ',';
     const thousands = decimal === '.' ? ',' : '.';
     t = t.split(thousands).join('').replace(decimal, '.');
-  } else if (comma >= 0) {
-    t = decimals === 0 && /^-?\d{1,3}(,\d{3})+$/.test(t) ? t.replace(/,/g, '') : t.replace(',', '.');
+  } else if (decimals === 0 && /^-?[1-9]\d{0,2}([.,]\d{3})+$/.test(t)) {
+    t = t.replace(/[.,]/g, '');
+  } else {
+    t = t.replace(',', '.');
   }
   const n = Number(t);
   return Number.isFinite(n) ? n : null;

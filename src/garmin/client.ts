@@ -6,8 +6,9 @@ export const TOKEN_TTL_MS = 23 * 60 * 60 * 1000; // JWTs live 24 h; re-mint afte
 export const MAX_RATE_RETRIES = 3;                // 429 retries per request (4 attempts total)
 export const DEFAULT_RETRY_SECONDS = 5;
 export const MAX_RETRY_SECONDS = 90;
+export const REQUEST_TIMEOUT_MS = 30_000;         // per attempt, body included: React Native's own timeouts are off
 
-export type FetchLike = (url: string, init: { method: 'GET' | 'POST'; headers: Record<string, string> }) =>
+export type FetchLike = (url: string, init: { method: 'GET' | 'POST'; headers: Record<string, string>; signal: AbortSignal }) =>
   Promise<{ status: number; text(): Promise<string>; headers: { get(name: string): string | null } }>;
 
 /** GarminError's message is fixed per kind + status: never a key, token, header or response body. */
@@ -35,7 +36,7 @@ export interface GarminClient {
 
 const JWT_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/;
 
-interface Reply { status: number; text: string }
+interface Reply { status: number; text: string; retryAfter: string | null }
 
 /** retryWaitSeconds: the body's retryInSeconds, else Retry-After, else the default; clamped to 1..MAX. */
 function retryWaitSeconds(body: string, retryAfter: string | null): number {
@@ -54,20 +55,42 @@ function retryWaitSeconds(body: string, retryAfter: string | null): number {
 export function createGarminClient(deps: GarminClientDeps): GarminClient {
   let cache: { token: string; key: string; mintedAt: number } | null = null;
 
-  /** send performs one request, waiting out 429s. A thrown fetch is a network failure. */
+  /** request is one attempt. A thrown fetch, a body that cannot be read and a timeout are all network failures. */
+  async function request(method: 'GET' | 'POST', url: string, headers: Record<string, string>): Promise<Reply> {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new GarminError('network'));
+      }, REQUEST_TIMEOUT_MS);
+    });
+    const attempt = async (): Promise<Reply> => {
+      const res = await deps.fetch(url, { method, headers, signal: controller.signal });
+      let text = '';
+      try {
+        text = await res.text();
+      } catch (e) {
+        if (res.status !== 429) throw e; // a 429 is still a 429 without its body
+      }
+      return { status: res.status, text, retryAfter: res.headers.get('Retry-After') };
+    };
+    try {
+      return await Promise.race([attempt(), expired]);
+    } catch {
+      throw new GarminError('network');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** send performs one request, waiting out 429s. */
   async function send(method: 'GET' | 'POST', url: string, headers: Record<string, string>): Promise<Reply> {
     for (let attempt = 0; ; attempt++) {
-      let res: Awaited<ReturnType<FetchLike>>;
-      try {
-        res = await deps.fetch(url, { method, headers });
-      } catch {
-        throw new GarminError('network');
-      }
-      let text = '';
-      try { text = await res.text(); } catch { /* an unreadable body reads as empty */ }
-      if (res.status !== 429) return { status: res.status, text };
+      const reply = await request(method, url, headers);
+      if (reply.status !== 429) return reply;
       if (attempt >= MAX_RATE_RETRIES) throw new GarminError('rate', 429);
-      await deps.sleep(retryWaitSeconds(text, res.headers.get('Retry-After')) * 1000);
+      await deps.sleep(retryWaitSeconds(reply.text, reply.retryAfter) * 1000);
     }
   }
 

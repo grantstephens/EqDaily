@@ -3,6 +3,10 @@
 # merged MRs settled every non-obvious choice below (see the long comments in
 # ReminDiary's fdroid/xyz.hub13.remindiary.yml for the CI-verified reasoning:
 # ABI split, reproducible-build root causes, zipalign, buildFromSource).
+# `npm pkg set` merges buildFromSource into package.json. Inserting a second
+# "expo" key with sed does not work from v1.5.0 on: package.json has its own
+# "expo" block and JSON.parse keeps only the last duplicate. Tags after v1.6.0
+# commit the setting, which makes the command a no-op there.
 # Keep this copy in sync with whatever is actually pushed.
 
 Categories:
@@ -45,7 +49,7 @@ Builds:
       - export EXPO_NO_TELEMETRY=1
       - sed -i -e '/"version"/s/1.0.0/$$VERSION$$/' -e '/"android":\ {/a "versionCode":$$VERCODE$$,'
         app.json
-      - sed -i -e '1a "expo":{"autolinking":{"android":{"buildFromSource":[".*"]}}},' package.json
+      - npm pkg set --json 'expo.autolinking.android.buildFromSource=[".*"]'
       - npx expo prebuild --platform android --no-install
       - sed -i '/jvmToolchain\|JavaVersion/s/17/21/' node_modules/@react-native/gradle-plugin/*/build.gradle.kts
         node_modules/@react-native/gradle-plugin/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/utils/JdkConfiguratorUtils.kt
@@ -96,7 +100,7 @@ Builds:
       - export EXPO_NO_TELEMETRY=1
       - sed -i -e '/"version"/s/1.0.0/$$VERSION$$/' -e '/"android":\ {/a "versionCode":$$VERCODE$$,'
         app.json
-      - sed -i -e '1a "expo":{"autolinking":{"android":{"buildFromSource":[".*"]}}},' package.json
+      - npm pkg set --json 'expo.autolinking.android.buildFromSource=[".*"]'
       - npx expo prebuild --platform android --no-install
       - sed -i '/jvmToolchain\|JavaVersion/s/17/21/' node_modules/@react-native/gradle-plugin/*/build.gradle.kts
         node_modules/@react-native/gradle-plugin/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/utils/JdkConfiguratorUtils.kt

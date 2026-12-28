@@ -83,7 +83,7 @@ export function runGarminStoreContract(name: string, newStore: () => Promise<Sto
     });
 
     describe('applyImport restores Garmin readings', () => {
-      const plan = (garmin: GarminRow[], answers: ImportPlan['answers'] = []): ImportPlan => ({ newQuestions: [], answers, garmin });
+      const plan = (garmin: GarminRow[], answers: ImportPlan['answers'] = []): ImportPlan => ({ newQuestions: [], updatedQuestions: [], answers, garmin });
       const mood = () => store.addQuestion({ label: 'Mood', type: 'scale', config: { min: 0, max: 10 }, hideFromInsights: false });
       const dump = async () => (await store.garminBetween('2000-01-01', '2100-01-01')).map((r) => `${r.date} ${r.metric} ${r.value} ${r.complete}`);
 
@@ -94,13 +94,20 @@ export function runGarminStoreContract(name: string, newStore: () => Promise<Sto
         expect((await store.garminBetween('2026-10-01', '2026-10-01'))[0]!.fetched).toMatch(/^\d{4}-\d\d-\d\dT.*Z$/);
         expect(await store.garminSyncState()).toMatchObject({ fetchedThrough: {} });
       });
-      test('existing readings are skipped unless overwrite; overwrite replaces the value but a finished reading stays finished', async () => {
+      test('existing readings are skipped unless overwrite; overwrite never replaces a finished reading with a partial one', async () => {
         await store.applyGarminFetch({ group: 'steps', through: '2026-10-02', rows: [row('2026-10-01', 'steps', 111)] });
         const p = plan([row('2026-10-01', 'steps', 222, false), row('2026-10-02', 'steps', 333)]);
         expect(await store.applyImport(p, false)).toMatchObject({ garminAdded: 1, garminSkipped: 1 });
         expect(await dump()).toEqual(['2026-10-01 steps 111 true', '2026-10-02 steps 333 true']);
-        expect(await store.applyImport(p, true)).toMatchObject({ garminAdded: 2, garminSkipped: 0 });
-        expect(await dump()).toEqual(['2026-10-01 steps 222 true', '2026-10-02 steps 333 true']); // 222 replaced 111, still finished
+        expect(await store.applyImport(p, true)).toMatchObject({ garminAdded: 1, garminSkipped: 1 });
+        expect(await dump()).toEqual(['2026-10-01 steps 111 true', '2026-10-02 steps 333 true']);
+      });
+      test('overwrite replaces a finished reading with a finished one, and a partial one with either', async () => {
+        await store.applyGarminFetch({ group: 'steps', through: '2026-10-03', rows: [
+          row('2026-10-01', 'steps', 1), row('2026-10-02', 'steps', 2, false), row('2026-10-03', 'steps', 3, false)] });
+        const p = plan([row('2026-10-01', 'steps', 10), row('2026-10-02', 'steps', 20), row('2026-10-03', 'steps', 30, false)]);
+        expect(await store.applyImport(p, true)).toMatchObject({ garminAdded: 3, garminSkipped: 0 });
+        expect(await dump()).toEqual(['2026-10-01 steps 10 true', '2026-10-02 steps 20 true', '2026-10-03 steps 30 false']);
       });
       test('is atomic with the answers: one bad answer leaves no readings behind either', async () => {
         const q = await mood();

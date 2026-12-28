@@ -17,11 +17,13 @@ export interface OptionUsage { option: string; count: number; lastUsed: string }
 
 /**
  * ImportPlan is a fully-resolved import: which questions to create (keyed so
- * answers can refer to them before they have ids), which answers to write, and which Garmin readings to
- * restore (empty when the backup has none, or comes from before Garmin sync existed).
+ * answers can refer to them before they have ids), which unanswered questions take the backup's settings, which
+ * answers to write, and which Garmin readings to restore (empty when the backup has none, or comes from before
+ * Garmin sync existed).
  */
 export interface ImportPlan {
   newQuestions: { key: string; question: NewQuestion; archivedAt: string | null }[];
+  updatedQuestions: { id: number; question: NewQuestion }[];
   answers: { date: JournalDate; ref: { id: number } | { key: string }; value: AnswerValue; updated: string }[];
   garmin: GarminRow[];
 }
@@ -68,7 +70,11 @@ export interface Store {
   hideOption(questionId: number, option: string): Promise<void>;
   /** allAnswers yields every answer in ascending (date, question) order. */
   allAnswers(): AsyncIterable<Answer>;
-  /** applyImport writes the whole plan atomically or not at all. */
+  /**
+   * applyImport writes the whole plan atomically or not at all. Question updates are held to the same
+   * post-answer locks as updateQuestion. Even with overwrite, a partial Garmin reading never replaces a
+   * finished one; it is counted as skipped.
+   */
   applyImport(plan: ImportPlan, overwrite: boolean): Promise<ImportCounts>;
   /** garminBetween is inclusive at both ends, ordered by (date, metric). */
   garminBetween(from: JournalDate, to: JournalDate): Promise<StoredGarminRow[]>;

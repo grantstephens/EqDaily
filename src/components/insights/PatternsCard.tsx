@@ -9,6 +9,8 @@ const KIND: Record<FindingKind, string> = {
   link: 'Link', sweetspot: 'Sweet spot', combo: 'Combination', run: 'Streak effect', weekday: 'Weekly rhythm',
   shift: 'Change', profile: 'Profile', words: 'Your words',
 };
+/** What a finding is about: two questions can share an option name, so the headline does not identify it. */
+const keyOf = (f: Finding) => JSON.stringify([f.kind, f.lag, f.outcome, f.drivers]);
 /** Shown before "Show more". */
 const FIRST = 3;
 
@@ -57,7 +59,7 @@ export function PatternsCard({ result }: { result: PatternsResult }) {
         {result.status === 'found' && (
           <>
             {(all ? result.findings : result.findings.slice(0, FIRST)).map((f, i) => (
-              <FindingView key={`${f.kind} ${f.headline}`} finding={f} index={i} />
+              <FindingView key={keyOf(f)} finding={f} index={i} />
             ))}
             {result.findings.length > FIRST && (
               <Button {...touchButton} testID="patterns-more" mode="text" onPress={() => setAll(!all)}>

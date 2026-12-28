@@ -12,4 +12,6 @@ test('garbage decodes to null', () => {
   expect(decodeValue('scale', '')).toBeNull();
   expect(decodeValue('yesno', 'maybe')).toBeNull();
   expect(decodeValue('number', 'Infinity')).toBeNull();
+  expect(decodeValue('text', '')).toBeNull();
+  expect(decodeValue('text', ' \n')).toBeNull();
 });

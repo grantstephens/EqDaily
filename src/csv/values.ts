@@ -28,6 +28,8 @@ export function decodeValue(type: QuestionType, s: string): AnswerValue | null {
       return s === 'true' ? true : s === 'false' ? false : null;
     case 'checkboxes':
       return s === '' ? [] : s.split('|');
+    case 'text': // blank text is a skip, and a skip has no row
+      return s.trim() === '' ? null : s;
     default:
       return s;
   }

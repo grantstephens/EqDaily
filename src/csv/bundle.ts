@@ -165,7 +165,7 @@ export async function importBundle(store: Store, bytes: Uint8Array, overwrite: b
     const nq = { label: f.label!, type: f.type, config: rest, hideFromInsights: hideFromInsights === true } as NewQuestion;
     const err = validateQuestion(nq);
     if (err) { bad(err); continue; }
-    incomingQuestions.push({ label: f.label!, type: f.type, config: rest, hideFromInsights: nq.hideFromInsights, archivedAt });
+    incomingQuestions.push({ label: f.label!, type: f.type, config: rest, hideFromInsights: nq.hideFromInsights, archivedAt, row });
   }
 
   const incomingAnswers: IncomingAnswer[] = [];
@@ -181,8 +181,11 @@ export async function importBundle(store: Store, bytes: Uint8Array, overwrite: b
     incomingAnswers.push({ date, label: f.question!, type: f.type, value, updated, row });
   }
 
-  const planned = planImport(await store.listQuestions({ includeArchived: true }), incomingQuestions, incomingAnswers);
-  for (const e of planned.errors) errors.push({ row: e.row, file: 'answers.csv', message: e.message });
+  const existing = await store.listQuestions({ includeArchived: true });
+  const answered = new Set<number>();
+  for (const q of existing) if (await store.hasAnswers(q.id)) answered.add(q.id);
+  const planned = planImport(existing, answered, incomingQuestions, incomingAnswers);
+  errors.push(...planned.errors);
 
   if (errors.length > 0) return fail(errors);
   planned.plan.garmin = [...garminRows.values()];

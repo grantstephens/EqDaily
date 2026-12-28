@@ -1,5 +1,5 @@
 import { today } from '../domain/date';
-import { enabledMetrics, groupsForToggles, type GarminRow, type GarminToggle } from '../domain/garminMetrics';
+import { enabledMetrics, groupsForToggles, type GarminGroup, type GarminRow, type GarminToggle } from '../domain/garminMetrics';
 import { parseGroup } from '../domain/garminParse';
 import { chunkDays, chunkRange, endpointPath, GARMIN_ENDPOINTS, planWindows } from '../domain/garminPlan';
 import type { GarminFailureKind, SyncOutcome } from '../domain/garminSync';
@@ -10,9 +10,12 @@ export interface SyncDeps { store: Store; client: GarminClient; now: () => Date 
 
 /**
  * runGarminSync performs one routine sync for the enabled toggles. Never rejects: store/client errors
- * become outcome fields. Groups run sequentially and each commits atomically.
+ * become outcome fields. Groups run sequentially and each commits atomically. Groups in `backfill` fetch the
+ * full window whatever their watermark says.
  */
-export async function runGarminSync(deps: SyncDeps, toggles: Record<GarminToggle, boolean>): Promise<SyncOutcome> {
+export async function runGarminSync(
+  deps: SyncDeps, toggles: Record<GarminToggle, boolean>, backfill: readonly GarminGroup[] = [],
+): Promise<SyncOutcome> {
   const outcome: SyncOutcome = { ran: false, groupsOk: [], groupsFailed: [], aborted: null, rowsWritten: 0 };
   const groups = groupsForToggles(toggles);
   if (groups.length === 0) return { ...outcome, skippedReason: 'nothing_enabled' };
@@ -20,7 +23,7 @@ export async function runGarminSync(deps: SyncDeps, toggles: Record<GarminToggle
   try {
     const day = today(deps.now());
     const enabled = enabledMetrics(toggles);
-    const windows = planWindows({ today: day, groups, enabled, state: await deps.store.garminSyncState() });
+    const windows = planWindows({ today: day, groups, enabled, state: await deps.store.garminSyncState(), backfill });
     for (const group of groups) {
       const window = windows[group]!;
       const spec = GARMIN_ENDPOINTS[group];

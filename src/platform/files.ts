@@ -13,7 +13,8 @@ export interface PickedFile {
 }
 
 /**
- * pickBundle asks for a file and reads it as bytes.
+ * pickBundle asks for a file and reads it as bytes. Rejects when the chosen
+ * file cannot be read.
  *
  * Resolves null when the user cancels — on native. A browser fires no event
  * for a dismissed file dialog, so on web a cancelled pick simply never

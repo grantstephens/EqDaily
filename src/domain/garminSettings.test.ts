@@ -2,7 +2,7 @@ import { defaultGarminSettings, normalizeGarminKey, parseGarminSettings } from '
 import { GARMIN_DEFAULT_TOGGLES } from './garminMetrics';
 
 test('defaults', () => {
-  expect(defaultGarminSettings()).toEqual({ metrics: GARMIN_DEFAULT_TOGGLES, autoSync: true, lastAutoDate: null, lastOkAt: null, needsKey: false });
+  expect(defaultGarminSettings()).toEqual({ metrics: GARMIN_DEFAULT_TOGGLES, autoSync: true, lastAutoDate: null, lastOkAt: null, needsKey: false, backfill: [] });
 });
 test('anything that is not an object reads as the defaults', () => {
   for (const raw of [null, undefined, 'x', 7, [], true]) expect(parseGarminSettings(raw)).toEqual(defaultGarminSettings());
@@ -22,7 +22,7 @@ test('each field is validated on its own; a bad field falls back, the rest survi
 });
 test('a stray secret field is dropped, so the prefs file can never carry the key', () => {
   const s = parseGarminSettings({ key: 'GCDC_secret', apiKey: 'GCDC_secret', autoSync: false });
-  expect(Object.keys(s).sort()).toEqual(['autoSync', 'lastAutoDate', 'lastOkAt', 'metrics', 'needsKey']);
+  expect(Object.keys(s).sort()).toEqual(['autoSync', 'backfill', 'lastAutoDate', 'lastOkAt', 'metrics', 'needsKey']);
   expect(JSON.stringify(s)).not.toContain('GCDC_secret');
 });
 test('normalizeGarminKey', () => {

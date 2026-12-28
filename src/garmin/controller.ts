@@ -1,7 +1,7 @@
 import { toRfc3339Utc, today } from '../domain/date';
-import type { GarminToggle } from '../domain/garminMetrics';
+import { groupsOfToggle, type GarminToggle } from '../domain/garminMetrics';
 import { defaultGarminSettings, normalizeGarminKey, type GarminSettings } from '../domain/garminSettings';
-import { describeFailure, syncSucceeded, type GarminFailureKind, type SyncOutcome } from '../domain/garminSync';
+import { describeFailure, syncDelivered, syncSettled, type GarminFailureKind, type SyncOutcome } from '../domain/garminSync';
 import { AUTO_SYNC_DELAY_MS, shouldAutoSync, type DayProgress } from '../domain/garminTrigger';
 import type { Store } from '../domain/store';
 import { GarminError, type GarminClient } from './client';
@@ -12,7 +12,8 @@ export interface GarminSnapshot {
   loaded: boolean;                       // init() finished
   connected: boolean;                    // a key is stored
   syncing: boolean;
-  lastFailure: GarminFailureKind | null; // of the last attempt; cleared by a fully successful sync
+  lastFailure: GarminFailureKind | null; // of the last attempt; null once it settled and delivered data
+  failedGroups: SyncOutcome['groupsFailed']; // data types the last finished run could not fetch
   dataVersion: number;                   // +1 whenever stored Garmin rows may have changed or which metrics are visible
   settings: GarminSettings;
 }
@@ -47,7 +48,7 @@ const NOT_CONNECTED: SyncOutcome = { ran: false, skippedReason: 'not_connected',
 
 export function createGarminController(deps: GarminControllerDeps): GarminController {
   let snap: GarminSnapshot = {
-    loaded: false, connected: false, syncing: false, lastFailure: null, dataVersion: 0, settings: defaultGarminSettings(),
+    loaded: false, connected: false, syncing: false, lastFailure: null, failedGroups: [], dataVersion: 0, settings: defaultGarminSettings(),
   };
   const listeners = new Set<() => void>();
   let inflight: Promise<SyncOutcome> | null = null;
@@ -70,9 +71,10 @@ export function createGarminController(deps: GarminControllerDeps): GarminContro
   async function execute(): Promise<SyncOutcome> {
     if (!snap.connected) return NOT_CONNECTED;
     set({ syncing: true });
+    const { metrics, backfill } = snap.settings;
     let outcome: SyncOutcome;
     try {
-      outcome = await runGarminSync({ store: deps.store, client: deps.client, now: deps.now }, snap.settings.metrics);
+      outcome = await runGarminSync({ store: deps.store, client: deps.client, now: deps.now }, metrics, backfill);
     } catch {
       outcome = { ran: true, groupsOk: [], groupsFailed: [], aborted: 'storage', rowsWritten: 0 };
     }
@@ -81,14 +83,21 @@ export function createGarminController(deps: GarminControllerDeps): GarminContro
       set({ syncing: false, dataVersion: snap.dataVersion + 1 });
       return outcome;
     }
-    const ok = syncSucceeded(outcome);
-    const settings: GarminSettings = ok
-      ? { ...snap.settings, lastOkAt: toRfc3339Utc(deps.now()), needsKey: false }
-      : outcome.aborted === 'auth' ? { ...snap.settings, needsKey: true } : snap.settings;
+    const delivered = syncDelivered(outcome);
+    const settings: GarminSettings = { ...snap.settings };
+    // A metric switched on during the run was not part of it, so its groups are still owed their backfill.
+    if (settings.backfill === backfill) settings.backfill = backfill.filter((g) => !outcome.groupsOk.includes(g));
+    if (delivered) {
+      settings.lastOkAt = toRfc3339Utc(deps.now());
+      settings.needsKey = false;
+    } else if (outcome.aborted === 'auth') {
+      settings.needsKey = true;
+    }
     await persist(settings);
     set({
       syncing: false, settings, dataVersion: snap.dataVersion + 1,
-      lastFailure: !outcome.ran || ok ? null : (outcome.aborted ?? outcome.groupsFailed[0]?.kind ?? null),
+      lastFailure: delivered && syncSettled(outcome) ? null : (outcome.aborted ?? outcome.groupsFailed[0]?.kind ?? null),
+      failedGroups: outcome.aborted === null ? outcome.groupsFailed : [],
     });
     return outcome;
   }
@@ -99,7 +108,7 @@ export function createGarminController(deps: GarminControllerDeps): GarminContro
   async function runAuto(): Promise<void> {
     const day = today(deps.now());
     const outcome = await start();
-    if (syncSucceeded(outcome) && snap.settings.lastAutoDate !== day) {
+    if (syncSettled(outcome) && snap.settings.lastAutoDate !== day) {
       const settings = { ...snap.settings, lastAutoDate: day };
       await persist(settings);
       set({ settings });
@@ -129,7 +138,12 @@ export function createGarminController(deps: GarminControllerDeps): GarminContro
 
     snapshot: () => snap,
 
-    setToggle: (toggle, on) => saveSettings({ ...snap.settings, metrics: { ...snap.settings.metrics, [toggle]: on } }, true),
+    setToggle: (toggle, on) => {
+      const s = snap.settings;
+      // A group's watermark says nothing about a metric that was off while it advanced.
+      const backfill = on ? [...new Set([...s.backfill, ...groupsOfToggle(toggle)])] : s.backfill;
+      return saveSettings({ ...s, metrics: { ...s.metrics, [toggle]: on }, backfill }, true);
+    },
 
     setAutoSync: (on) => saveSettings({ ...snap.settings, autoSync: on }, false),
 
@@ -151,7 +165,7 @@ export function createGarminController(deps: GarminControllerDeps): GarminContro
       }
       const settings = { ...snap.settings, needsKey: false };
       await persist(settings);
-      set({ connected: true, settings, lastFailure: null });
+      set({ connected: true, settings, lastFailure: null, failedGroups: [] });
       return { ok: true, outcome: await start() };
     },
 
@@ -166,7 +180,7 @@ export function createGarminController(deps: GarminControllerDeps): GarminContro
       deps.client.forgetToken();
       const settings = { ...snap.settings, needsKey: false };
       await persist(settings);
-      set({ connected: false, lastFailure: null, settings });
+      set({ connected: false, lastFailure: null, failedGroups: [], settings });
     },
 
     async wipeData() {

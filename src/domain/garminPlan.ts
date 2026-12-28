@@ -50,18 +50,21 @@ export function chunkRange(range: DateRange, maxDays: number): DateRange[] {
 
 /**
  * planWindows picks the range each group must fetch.
- *   no watermark → { today - (BACKFILL_DAYS - 1), today }
+ *   no watermark, or listed in `backfill` → { today - (BACKFILL_DAYS - 1), today }
  *   else start = min(today - (RECENT_DAYS - 1), fetchedThrough + 1, oldest incomplete date over this
  *                    group's ENABLED metrics (ignored when none)), clamped to the backfill horizon.
+ * An incomplete date before the horizon can never be fetched again, so it must not widen the window. It may
+ * hide a newer one, though: the day of the last fetch, which was still in progress then. That day is used instead.
  */
 export function planWindows(i: {
   today: JournalDate; groups: GarminGroup[]; enabled: ReadonlySet<GarminMetric>; state: GarminSyncState;
+  backfill?: readonly GarminGroup[];
 }): Partial<Record<GarminGroup, DateRange>> {
   const horizon = addDays(i.today, -(BACKFILL_DAYS - 1));
   const windows: Partial<Record<GarminGroup, DateRange>> = {};
   for (const group of i.groups) {
     const through = i.state.fetchedThrough[group];
-    if (through === undefined) {
+    if (through === undefined || i.backfill?.includes(group)) {
       windows[group] = { from: horizon, to: i.today };
       continue;
     }
@@ -69,7 +72,9 @@ export function planWindows(i: {
     const next = addDays(through, 1);
     if (next < start) start = next;
     for (const [metric, date] of Object.entries(i.state.oldestIncomplete) as [GarminMetric, JournalDate][]) {
-      if (metricDef(metric).group === group && i.enabled.has(metric) && date < start) start = date;
+      if (metricDef(metric).group !== group || !i.enabled.has(metric)) continue;
+      const from = date < horizon ? through : date;
+      if (from < start) start = from;
     }
     if (start < horizon) start = horizon;
     windows[group] = { from: start, to: i.today };

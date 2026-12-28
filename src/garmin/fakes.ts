@@ -3,7 +3,8 @@ import type { GarminGroup } from '../domain/garminMetrics';
 import { TOKEN_PATH, type FetchLike } from './client';
 
 export const JWT = 'aaa.bbb.ccc';
-export interface FakeResponse { status: number; body?: string; headers?: Record<string, string> }
+/** `dropped` makes reading the body fail, as when the connection drops after the headers. */
+export interface FakeResponse { status: number; body?: string; dropped?: boolean; headers?: Record<string, string> }
 export interface FakeCall { url: string; method: 'GET' | 'POST'; headers: Record<string, string> }
 export const ok = (body: unknown): FakeResponse => ({ status: 200, body: JSON.stringify(body) });
 export const empty = (): FakeResponse => ({ status: 204 });
@@ -17,7 +18,11 @@ export function fakeFetch(route: (call: FakeCall, n: number) => FakeResponse | E
     calls.push(call);
     const r = route(call, calls.length);
     if (r instanceof Error) throw r;
-    return { status: r.status, text: async () => r.body ?? '', headers: { get: (n) => r.headers?.[n] ?? r.headers?.[n.toLowerCase()] ?? null } };
+    return {
+      status: r.status,
+      text: async () => { if (r.dropped) throw new TypeError('connection dropped'); return r.body ?? ''; },
+      headers: { get: (n) => r.headers?.[n] ?? r.headers?.[n.toLowerCase()] ?? null },
+    };
   };
   return { fetch, calls };
 }

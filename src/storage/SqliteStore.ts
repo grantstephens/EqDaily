@@ -98,6 +98,20 @@ export class SqliteStore implements Store {
     return this.questionById(id);
   }
 
+  /** Shared by updateQuestion and applyImport; must run inside a transaction. */
+  private async replaceQuestion(id: number, next: NewQuestion): Promise<void> {
+    const old = await this.questionById(id);
+    const err = validateQuestion(next);
+    if (err) throw new Error(err);
+    await this.assertUnique(next, id);
+    const answered = (await this.db.all('SELECT 1 FROM answer WHERE question_id = ? LIMIT 1', [id])).length > 0;
+    const locked = lockViolation(old, next, answered);
+    if (locked) throw new Error(locked);
+    const clean = normalizeQuestion(next);
+    await this.db.run('UPDATE question SET label = ?, type = ?, config = ? WHERE id = ?',
+      [clean.label, clean.type, toConfigJson(clean), id]);
+  }
+
   /** Shared by setAnswer and applyImport; must run inside a transaction. */
   private async writeAnswer(q: Question, date: JournalDate, value: AnswerValue | null, updated: string): Promise<void> {
     const prevRows = await this.db.all<AnswerRow>('SELECT * FROM answer WHERE date = ? AND question_id = ?', [date, q.id]);
@@ -138,16 +152,7 @@ export class SqliteStore implements Store {
 
   updateQuestion(id: number, next: NewQuestion, hideOptions: string[] = []): Promise<Question> {
     return this.tx(async () => {
-      const old = await this.questionById(id);
-      const err = validateQuestion(next);
-      if (err) throw new Error(err);
-      await this.assertUnique(next, id);
-      const answered = (await this.db.all('SELECT 1 FROM answer WHERE question_id = ? LIMIT 1', [id])).length > 0;
-      const locked = lockViolation(old, next, answered);
-      if (locked) throw new Error(locked);
-      const clean = normalizeQuestion(next);
-      await this.db.run('UPDATE question SET label = ?, type = ?, config = ? WHERE id = ?',
-        [clean.label, clean.type, toConfigJson(clean), id]);
+      await this.replaceQuestion(id, next);
       for (const option of hideOptions) {
         await this.db.run('UPDATE option_usage SET hidden = 1 WHERE question_id = ? AND option = ?', [id, option]);
       }
@@ -215,6 +220,7 @@ export class SqliteStore implements Store {
     return this.tx(async () => {
       const keyToId = new Map<string, number>();
       for (const n of plan.newQuestions) keyToId.set(n.key, (await this.insertQuestion(n.question, n.archivedAt)).id);
+      for (const u of plan.updatedQuestions) await this.replaceQuestion(u.id, u.question);
       const counts: ImportCounts = { questionsAdded: plan.newQuestions.length, answersAdded: 0, answersSkipped: 0, garminAdded: 0, garminSkipped: 0 };
       for (const a of plan.answers) {
         const id = 'id' in a.ref ? a.ref.id : keyToId.get(a.ref.key);
@@ -226,15 +232,15 @@ export class SqliteStore implements Store {
         counts.answersAdded++;
       }
       // Garmin readings ride in the same transaction, so a failure anywhere leaves answers and readings untouched.
-      // A finished reading is never un-finished by an incoming partial one, as in applyGarminFetch.
+      // A partial reading in the backup never replaces a finished one: the day would keep a part-day value for good.
       const fetched = this.stamp();
       for (const g of plan.garmin) {
-        const exists = (await this.db.all('SELECT 1 FROM garmin_day WHERE date = ? AND metric = ?', [g.date, g.metric])).length > 0;
-        if (exists && !overwrite) { counts.garminSkipped++; continue; }
+        const [stored] = await this.db.all<{ complete: number }>('SELECT complete FROM garmin_day WHERE date = ? AND metric = ?', [g.date, g.metric]);
+        if (stored && (!overwrite || (stored.complete === 1 && !g.complete))) { counts.garminSkipped++; continue; }
         await this.db.run(
           'INSERT INTO garmin_day (date, metric, value, complete, fetched) VALUES (?, ?, ?, ?, ?) ' +
           'ON CONFLICT(date, metric) DO UPDATE SET value = excluded.value, ' +
-          'complete = MAX(garmin_day.complete, excluded.complete), fetched = excluded.fetched',
+          'complete = excluded.complete, fetched = excluded.fetched',
           [g.date, g.metric, g.value, g.complete ? 1 : 0, fetched],
         );
         counts.garminAdded++;

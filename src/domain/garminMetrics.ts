@@ -33,6 +33,18 @@ export const GARMIN_GROUPS: readonly GarminGroup[] = [
   'sleep', 'hrv', 'steps', 'stress', 'bodyBattery', 'hydration', 'weight', 'summary',
 ];
 
+/** What each group holds, in the user's words, for messages about a group that failed. */
+export const GARMIN_GROUP_LABELS: Record<GarminGroup, string> = {
+  sleep: 'Sleep',
+  hrv: 'HRV',
+  steps: 'Steps',
+  stress: 'Stress',
+  bodyBattery: 'Body Battery',
+  hydration: 'Hydration',
+  weight: 'Weight and body fat',
+  summary: 'Daily summary (resting heart rate, SpO2, maximum stress)',
+};
+
 export type GarminMetric =
   | 'sleep_min' | 'sleep_deep_min' | 'sleep_light_min' | 'sleep_rem_min' | 'sleep_awake_min' | 'sleep_quality'
   | 'resting_hr' | 'hrv_night' | 'steps' | 'step_goal' | 'stress_avg' | 'stress_max'
@@ -111,6 +123,11 @@ export function enabledMetrics(toggles: Record<GarminToggle, boolean>): Set<Garm
 /** Groups (in GARMIN_GROUPS order) having at least one enabled metric. */
 export function groupsForToggles(toggles: Record<GarminToggle, boolean>): GarminGroup[] {
   return GARMIN_GROUPS.filter((g) => GARMIN_METRICS.some((d) => d.group === g && toggles[d.toggle]));
+}
+
+/** Groups (in GARMIN_GROUPS order) that supply at least one of the toggle's metrics. */
+export function groupsOfToggle(t: GarminToggle): GarminGroup[] {
+  return GARMIN_GROUPS.filter((g) => GARMIN_METRICS.some((d) => d.group === g && d.toggle === t));
 }
 
 /** Synthetic Patterns id for a Garmin series: -(index + 1). Question ids are ≥ 1, so they never collide. */
