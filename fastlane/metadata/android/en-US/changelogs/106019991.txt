@@ -1,0 +1,6 @@
+- Patterns: far fewer false alarms, clearer wording, smoother Insights screen
+- Import: warns about mismatched question ranges; partial Garmin days no longer overwrite finished ones
+- Garmin: backfills newly enabled metrics, no more hung syncs, delete stored data any time
+- Fixes to number entry, slider steps, clock times across daylight saving, and the web time picker
+- Today never shows another day's answers
+- F-Droid builds compile from source again
