@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { ActivityIndicator, Button, Text } from 'react-native-paper';
 
@@ -11,7 +11,7 @@ import { StatsStrip } from '../components/insights/StatsStrip';
 import { garminSummary, insightSeries, type GarminChartSummary } from '../domain/garminSeries';
 import { useGarmin } from '../GarminContext';
 import type { JournalDate } from '../domain/date';
-import { findPatternsWithFallback, type PatternsResult } from '../domain/patterns';
+import { findPatterns, type PatternsResult } from '../domain/patterns';
 import type { Question } from '../domain/question';
 import { currentStreak, longestStreak, yesStreak } from '../domain/streaks';
 import { weeklySummary, type WeeklySummary } from '../domain/weekly';
@@ -42,6 +42,9 @@ export function InsightsScreen() {
   const [range, setRange] = useState<RangeChoice>(30);
   const [state, setState] = useState<{ cards: CardData[]; dates: JournalDate[]; empty: boolean; first: JournalDate | null; patterns: PatternsResult; streak: { current: number; best: number }; week: WeeklySummary; yes: Map<number, number>; garmin: GarminChartSummary[] } | null>(null);
 
+  // Patterns reads all of history, so changing the range must not work it all out again.
+  const found = useRef<{ key: string; patterns: PatternsResult } | null>(null);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -50,7 +53,6 @@ export function InsightsScreen() {
         const first = await store.firstAnswerDate();
         const dates = rangeDates(end, range, first);
         const prev = previousDates(dates, range);
-        const allDates = rangeDates(end, 'all', first);
         const from = prev[0] ?? dates[0]!;
         const answers = await store.answersBetween(first !== null && first < from ? first : from, end);
         const cards = questions.map((question) => ({ question, summary: summarize(question, answers, dates, answers, prev, first) }));
@@ -58,7 +60,11 @@ export function InsightsScreen() {
         const gFrom = first !== null && first < from ? first : from;
         const gRows = controller && gSnap ? await store.garminBetween(gFrom, end) : [];
         const gSeries = gSnap ? insightSeries(gRows, gSnap.settings.metrics) : [];
-        const patterns = findPatternsWithFallback(questions, answers, dates, allDates, gSeries);
+        const key = `${end} ${revision} ${answersVersion} ${gSnap?.dataVersion}`;
+        if (found.current?.key !== key) {
+          found.current = { key, patterns: findPatterns(questions, answers, rangeDates(end, 'all', first), gSeries) };
+        }
+        const { patterns } = found.current;
         const gSummaries = gSeries.map((s) => garminSummary(s, dates, prev)).filter((g) => g.points.length > 0);
         const loggedDays = answers.map((x) => x.date);
         const streak = { current: currentStreak(loggedDays, end), best: longestStreak(loggedDays) };

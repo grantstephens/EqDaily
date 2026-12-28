@@ -141,8 +141,9 @@ test('Patterns card states a finding in plain English, with the charts still bel
   const h = await seededPatterns();
   await render(h.wrap(<InsightsScreen />));
   const finding = await screen.findByTestId('pattern-0');
-  expect(finding).toHaveTextContent(/Exercise was Yes, Mood averages/);
-  expect(screen.getByTestId('patterns-note')).toHaveTextContent('Patterns are hints, not proof.');
+  expect(finding).toHaveTextContent(/Mood runs higher on Exercise days/);
+  expect(finding).toHaveTextContent(/Link · solid/);
+  expect(screen.getByTestId('patterns-note')).toHaveTextContent(/Patterns are hints, not proof/);
   expect(screen.getAllByText(/days answered/).length).toBe(2); // both existing cards still render
 });
 
@@ -152,13 +153,13 @@ test('with only a few days of data the card asks the user to keep logging', asyn
   expect(await screen.findByTestId('patterns-insufficient')).toHaveTextContent(/Keep logging/);
 });
 
-test('a short range still finds patterns by falling back to all data', async () => {
+test('Patterns reads all of history, whatever range the charts show', async () => {
   const h = await seededPatterns();
   await render(h.wrap(<InsightsScreen />));
   await screen.findByTestId('pattern-0');
-  expect(screen.queryByTestId('patterns-all-data')).toBeNull();
   await fireEvent.press(screen.getByTestId('range-7'));
-  expect(await screen.findByTestId('patterns-all-data')).toHaveTextContent(/all your data/i);
+  await waitFor(() => expect(screen.getByTestId('range-7').props.accessibilityLabel).toBe('7 days, selected'));
+  expect(screen.getByTestId('pattern-0')).toHaveTextContent(/Mood runs higher on Exercise days/);
 });
 
 test('no questions at all shows the empty message and no Patterns card', async () => {
@@ -168,16 +169,37 @@ test('no questions at all shows the empty message and no Patterns card', async (
   expect(screen.queryByTestId('patterns-card')).toBeNull();
 });
 
-test('a single question: explains what Patterns needs instead of "keep logging"', async () => {
+test('plenty of days with nothing to find says so instead of "keep logging"', async () => {
   const h = await makeHarness();
   const a1 = await h.store.addQuestion(q('Exercise', 'yesno', {}));
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 20; i++) await h.store.setAnswer(addDays('2026-10-05', -i), a1.id, i % 2 === 0);
+  await render(h.wrap(<InsightsScreen />));
+  await screen.findByTestId('patterns-none');
+  expect(screen.queryByTestId('patterns-insufficient')).toBeNull();
+});
+
+test('only three findings show until asked for more', async () => {
+  const h = await makeHarness(); // "now" is 2026-10-05
+  const s = h.store;
+  const mood = await s.addQuestion(q('Mood', 'scale', { min: 0, max: 10 }));
+  const energy = await s.addQuestion(q('Energy', 'scale', { min: 0, max: 10 }));
+  const ex = await s.addQuestion(q('Exercise', 'yesno', {}));
+  const rd = await s.addQuestion(q('Reading', 'yesno', {}));
+  for (let i = 0; i < 180; i++) {
     const day = addDays('2026-10-05', -i);
-    await h.store.setAnswer(day, a1.id, i % 2 === 0);
+    const a = (i * 7) % 13 < 6;
+    const b = (i * 5) % 11 < 5;
+    const slump = i % 7 === 3 ? 3 : 0; // one bad weekday, a third thing to find
+    await s.setAnswer(day, ex.id, a);
+    await s.setAnswer(day, rd.id, b);
+    await s.setAnswer(day, mood.id, (a ? 8 : 4) + (i % 3) * 0.2 - slump);
+    await s.setAnswer(day, energy.id, (b ? 8 : 4) + (i % 4) * 0.2 - slump);
   }
   await render(h.wrap(<InsightsScreen />));
-  expect(await screen.findByTestId('patterns-incomparable')).toHaveTextContent(/second one/i);
-  expect(screen.queryByTestId('patterns-insufficient')).toBeNull();
+  await screen.findByTestId('pattern-2');
+  expect(screen.queryByTestId('pattern-3')).toBeNull();
+  await fireEvent.press(screen.getByTestId('patterns-more'));
+  expect(screen.getByTestId('pattern-3')).toBeTruthy();
 });
 
 async function seededStreak() {
@@ -371,7 +393,7 @@ describe('Garmin', () => {
     await h.store.applyGarminFetch({ group: 'sleep', through: '2026-10-05', rows: rows('sleep_min', 30, FROM, (i) => (i % 2 ? 480 : 360)) });
     await render(h.wrap(<InsightsScreen />));
     const pattern = await screen.findByTestId('pattern-0');
-    expect(String(pattern.props.children)).toMatch(/Sleep \(Garmin\)/);
+    expect(pattern).toHaveTextContent(/Sleep \(Garmin\)/);
   });
 
   test('partial days never feed Patterns or the cards', async () => {

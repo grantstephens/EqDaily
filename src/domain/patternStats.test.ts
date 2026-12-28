@@ -1,5 +1,11 @@
 // src/domain/patternStats.test.ts
-import { mean, tTwoSidedP, welch, fisherP } from './patternStats';
+import { emptyMoments, fisherP, meanOf, push, stepUp, tTwoSidedP, welch } from './patternStats';
+
+const of = (xs: number[]) => {
+  const m = emptyMoments();
+  for (const x of xs) push(m, x);
+  return m;
+};
 
 describe('tTwoSidedP', () => {
   test.each([
@@ -24,40 +30,46 @@ describe('tTwoSidedP', () => {
 
 describe('welch', () => {
   test('identical groups: no difference', () => {
-    const w = welch([1, 2, 3, 4, 5], [1, 2, 3, 4, 5])!;
+    const w = welch(of([1, 2, 3, 4, 5]), of([1, 2, 3, 4, 5]))!;
     expect(w.t).toBeCloseTo(0, 10);
     expect(w.d).toBeCloseTo(0, 10);
-    expect(w.p).toBeCloseTo(1, 6);
   });
   test('a clear difference has a large effect, a tiny p, and the sign of a - b', () => {
-    const w = welch([10, 11, 12, 13, 14], [1, 2, 3, 4, 5])!;
+    const w = welch(of([10, 11, 12, 13, 14]), of([1, 2, 3, 4, 5]))!;
     expect(w.t).toBeCloseTo(9, 6);
     expect(w.df).toBeCloseTo(8, 6);
     expect(w.d).toBeCloseTo(9 / Math.sqrt(2.5), 6);
-    expect(w.p).toBeLessThan(1e-4);
-    expect(welch([1, 2, 3, 4, 5], [10, 11, 12, 13, 14])!.d).toBeLessThan(0);
-  });
-  test('two constant groups cannot be compared', () => {
-    expect(welch([3, 3, 3], [5, 5, 5])).toBeNull();
+    expect(tTwoSidedP(w.t, w.df)).toBeLessThan(1e-4);
+    expect(welch(of([1, 2, 3, 4, 5]), of([10, 11, 12, 13, 14]))!.d).toBeLessThan(0);
   });
   test('one constant group is still comparable', () => {
-    const w = welch([3, 3, 3, 3], [1, 2, 3, 4, 5, 6])!;
-    expect(Number.isFinite(w.t) && Number.isFinite(w.p) && Number.isFinite(w.d)).toBe(true);
+    const w = welch(of([3, 3, 3, 3]), of([1, 2, 3, 4, 5, 6]))!;
+    expect(Number.isFinite(w.t) && Number.isFinite(w.d)).toBe(true);
   });
-  test('identical decimals are constant: no float-noise "effect"', () => {
-    expect(welch(Array(6).fill(7.1), Array(24).fill(7.1))).toBeNull();
-    expect(welch(Array(6).fill(72.4), Array(24).fill(72.4))).toBeNull();
-    const w = welch(Array(5).fill(0.1), [0.1, 0.2, 0.3, 0.4, 0.5])!; // one constant group, one varying: still fine
-    expect(Number.isFinite(w.d)).toBe(true);
+  test('two constant groups cannot be compared, decimals included: no float-noise "effect"', () => {
+    expect(welch(of([3, 3, 3]), of([5, 5, 5]))).toBeNull();
+    for (const v of [7.1, 72.4, 0.1, 10000.7]) expect(welch(of(Array(6).fill(v)), of(Array(24).fill(v)))).toBeNull();
   });
   test('fewer than two values in a group cannot be compared', () => {
-    expect(welch([1], [1, 2, 3])).toBeNull();
-    expect(welch([], [1, 2, 3])).toBeNull();
+    expect(welch(of([1]), of([1, 2, 3]))).toBeNull();
+    expect(welch(of([]), of([1, 2, 3]))).toBeNull();
   });
 });
 
-test('mean', () => {
-  expect(mean([1, 2, 3, 6])).toBe(3);
+test('meanOf', () => {
+  expect(meanOf(of([1, 2, 3, 6]))).toBe(3);
+});
+
+describe('stepUp (Benjamini-Hochberg)', () => {
+  test('the threshold is the largest p under its rank, even if an earlier one was not', () => {
+    // m=4, q=0.05: ranks allow 0.0125, 0.025, 0.0375, 0.05
+    expect(stepUp([0.04, 0.02, 0.024, 0.9], 4, 0.05)).toBe(0.024);
+  });
+  test('more tests make it stricter, and nothing passing is 0', () => {
+    expect(stepUp([0.01], 1, 0.05)).toBe(0.01);
+    expect(stepUp([0.01], 100, 0.05)).toBe(0);
+    expect(stepUp([], 10, 0.05)).toBe(0);
+  });
 });
 
 describe('fisherP', () => {
